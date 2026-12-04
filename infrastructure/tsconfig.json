@@ -1,0 +1,34 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["es2023", "esnext.array"],
+    "strict": true,
+    "noImplicitReturns": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "noUncheckedIndexedAccess": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "skipLibCheck": true,
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "#backend/*": ["../backend/src/*"],
+      "#lib/*": ["./lib/*"]
+    }
+  },
+  "include": [
+    "bin/**/*.ts",
+    "lib/**/*.ts",
+    "handlers/**/*.ts",
+    "test/**/*.ts",
+    "scripts/**/*.ts",
+    "local/**/*.ts"
+  ],
+  "exclude": ["node_modules", "cdk.out"]
+}

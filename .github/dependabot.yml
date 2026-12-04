@@ -3,7 +3,7 @@ updates:
   - package-ecosystem: npm
     directories:
       - "/frontend"
-      - "/agentcore/cdk"
+      - "/infrastructure"
       - "/mcp-servers/service-graph"
     schedule:
       interval: weekly
@@ -64,7 +64,9 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: docker
-    directory: /
+    directories:
+      - "/agent"
+      - "/infrastructure/local"
     schedule:
       interval: weekly
       time: "10:30"
@@ -72,7 +74,9 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - "/"
+      - "/.github/actions/infrastructure"
     schedule:
       interval: weekly
       time: "10:30"

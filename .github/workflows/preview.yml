@@ -1,0 +1,45 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions: {}
+
+jobs:
+  preview:
+    name: Preview
+    if: >-
+      vars.PREVIEW_DEPLOYS == 'on'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (
+        contains(fromJSON('["deploy-frontend", "deploy-everything"]'), github.event.label.name)
+        || (
+          contains(fromJSON('["synchronize", "reopened", "closed"]'), github.event.action)
+          && (
+            contains(github.event.pull_request.labels.*.name, 'deploy-frontend')
+            || contains(github.event.pull_request.labels.*.name, 'deploy-everything')
+          )
+        )
+      )
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: preview-${{ github.event.pull_request.head.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/infrastructure
+        with:
+          role-to-assume: ${{ secrets.DEV_DEPLOYMENT_ROLE }}
+
+      - name: Deploy or delete
+        run: infrastructure/scripts/workflows/preview.sh

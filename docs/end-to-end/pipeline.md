@@ -9,7 +9,6 @@ export AWS_PROFILE=<aws role name>
 ## Run locally
 
 ```bash
-cp .env.example .env
 make local-setup
 make local
 ```
@@ -28,7 +27,7 @@ curl -s -w '\n' http://localhost:8081/ping
 # Conversation agent, one message
 curl -s -w '\n' http://localhost:8081/invocations -d '{"messages":[{"role":"user","content":"I have just had a baby"}]}'
 # Api Lambda: start a chat job
-API=http://localhost:8000/2015-03-31/functions/$(jq -r .apiFunction .local/backend.json)/invocations
+API=http://localhost:8000/2015-03-31/functions/pp-local-api/invocations
 curl -s -w '\n' "$API" -d '{"action":"start_chat","session_id":"curl-0000000000000000000000000000001","job_id":"chat-00000000000000000000000000000001","messages":[{"role":"user","content":"I have just had a baby"}]}'
 # Api Lambda: read the job
 curl -s -w '\n' "$API" -d '{"action":"get_job","session_id":"curl-0000000000000000000000000000001","job_id":"chat-00000000000000000000000000000001"}'
