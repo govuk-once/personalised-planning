@@ -1,0 +1,38 @@
+name: Infrastructure
+description: Node, the infrastructure's packages and the code it deploys, then AWS credentials
+
+inputs:
+  role-to-assume:
+    description: The platform team's deployment role
+    required: true
+  sources:
+    description: Whether to install the code it deploys too
+    default: "yes"
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Node.js
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version-file: infrastructure/.nvmrc
+        cache: npm
+        cache-dependency-path: infrastructure/package-lock.json
+
+    - name: Install the infrastructure
+      shell: bash
+      working-directory: infrastructure
+      run: npm ci --no-audit --no-fund
+
+    - name: Install the code it deploys
+      if: inputs.sources == 'yes'
+      shell: bash
+      working-directory: infrastructure
+      run: npm run install-sources
+
+    - name: Sign in to AWS
+      uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+      with:
+        role-to-assume: ${{ inputs.role-to-assume }}
+        aws-region: eu-west-2
+        role-session-name: github-${{ github.run_id }}

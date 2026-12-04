@@ -86,7 +86,6 @@ local_*
 data/**
 !data/.gitkeep
 
-agentcore/aws-targets.json
 
 # Eval metrics harness output (plans.json records the agent runtime ARN; both are rewritten on every run)
 scripts/evaluation/plan-generation/results.json

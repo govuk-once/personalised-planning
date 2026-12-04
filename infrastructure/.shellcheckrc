@@ -1,0 +1,4 @@
+# The scripts load the clone's outputs and settings with eval and share helpers
+# through sourced files, which shellcheck can't follow; and the commands they
+# print for you to paste are single-quoted on purpose.
+disable=SC1091,SC2016,SC2034,SC2153,SC2154

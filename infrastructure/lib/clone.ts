@@ -1,0 +1,53 @@
+import { type App, Tags } from "aws-cdk-lib";
+
+import { ApplicationStack } from "./application-stack.js";
+import { FirewallStack } from "./firewall/firewall-stack.js";
+import type { CloneSettings } from "./settings/clone-settings.js";
+import { CLONE_TAG } from "./settings/names.js";
+import { firewallStackName } from "./settings/resource-names.js";
+import { APP_REGION, FIREWALL_REGION } from "./settings/regions.js";
+import { keepEveryLogForAYear } from "./shared/log-retention-aspects.js";
+
+export type Clone = {
+  application: ApplicationStack;
+  firewall: FirewallStack;
+};
+
+export function createClone(app: App, settings: CloneSettings): Clone {
+  const firewallId = firewallStackName(settings.prefix);
+
+  const tags = {
+    [CLONE_TAG]: settings.name,
+  };
+
+  const application = new ApplicationStack(app, settings.prefix, {
+    settings,
+    description: `${settings.name}: everything, apart from firewall`,
+    env: {
+      account: settings.account,
+      region: APP_REGION,
+    },
+    tags,
+    crossRegionReferences: true,
+  });
+
+  const firewall = new FirewallStack(app, firewallId, {
+    settings,
+    website: application.website,
+    description: `${settings.name}: firewall`,
+    env: {
+      account: settings.account,
+      region: FIREWALL_REGION,
+    },
+    tags,
+    crossRegionReferences: true,
+  });
+
+  Tags.of(app).add(CLONE_TAG, settings.name);
+  keepEveryLogForAYear(app);
+
+  return {
+    application,
+    firewall,
+  };
+}

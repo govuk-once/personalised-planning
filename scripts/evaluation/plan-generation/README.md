@@ -1241,8 +1241,8 @@ unscored in `coverage.weight_scored`, so it shows the share of weight actually
 covered.
 
 Two env vars keep the models separate, with no fallback between them:
-`ANTHROPIC_MODEL` is the model the _hosted app_ uses to generate plans (set in
-`agentcore.json`; the harness never reads it), and `EVAL_ANTHROPIC_MODEL` is the judge model. The
+`ANTHROPIC_MODEL` is the model the _hosted app_ uses to generate plans (the
+`agentModel` setting in `infrastructure/`; the harness never reads it), and `EVAL_ANTHROPIC_MODEL` is the judge model. The
 harness exits if `EVAL_ANTHROPIC_MODEL` (or `--judge-model`) is not set.
 
 ## Run
