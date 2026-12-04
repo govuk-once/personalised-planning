@@ -1149,7 +1149,7 @@ requires-dist = [
     { name = "pre-commit", specifier = ">=4.6.0" },
     { name = "pydantic", specifier = ">=2.13.4" },
     { name = "python-dotenv", specifier = ">=1.2.2" },
-    { name = "strands-agents", specifier = "==1.66.0" },
+    { name = "strands-agents", specifier = "==1.68.0" },
 ]
 
 [[package]]
@@ -1826,7 +1826,7 @@ wheels = [
 
 [[package]]
 name = "strands-agents"
-version = "1.66.0"
+version = "1.68.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -1843,9 +1843,9 @@ dependencies = [
     { name = "typing-extensions" },
     { name = "watchdog" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/c7/d5/1183b37eade397f9cfbe17b0c5d2808db7b6cd4d1487eb6e58091e59d003/strands_agents-1.66.0.tar.gz", hash = "sha256:6344cee166910fc390ffd5e8afae93cfb99689fc1a9064f0dbf71b262a13d634", size = 2098351, upload-time = "2026-11-23T17:42:45.709Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3c/b1/a662d387c949a767e89fb1c61494080796d51164f84b7027dbba1d209ca0/strands_agents-1.68.0.tar.gz", hash = "sha256:fe0650d7a3b28ab88fbce8dc93af57ec293a47dbf30db8929159a2d0b22fc09a", size = 2176634, upload-time = "2026-11-27T23:37:26.057Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/73/ae/060464e060fb1e86283bd72a05c0e445b63a25b0d7b954c7a925f1936ddb/strands_agents-1.66.0-py3-none-any.whl", hash = "sha256:2d270a2bc54e5f26de17b23d776a8b9b484b55295c724659944fd50d2807dfda", size = 1055847, upload-time = "2026-11-23T17:42:43.821Z" },
+    { url = "https://files.pythonhosted.org/packages/f4/43/51e3b3cc11d15900673da0cda98b4cd3e696ab77f78c8483bb14e702b430/strands_agents-1.68.0-py3-none-any.whl", hash = "sha256:1c755ab2ed2fcb0aa3b3624b9c20be3883e414ad952b4bcab8ecb3fd8dcd4be6", size = 1095978, upload-time = "2026-11-27T23:37:24.312Z" },
 ]
 
 [[package]]
