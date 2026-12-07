@@ -9,3 +9,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 load_names main || exit 1
 require_own_or_new
 deploy_and_build
+
+load_names previews || exit 1
+require_own_or_new
+deploy_and_build

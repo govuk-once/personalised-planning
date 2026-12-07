@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 
 import { checkedName } from "./name-checks.js";
-import { MAIN_SITE } from "./names.js";
+import { MAIN_SITE, PREVIEWS_SITE } from "./names.js";
 import { isBranchName, isCloneName } from "./setting-shapes.js";
 
 export const HAND_MADE_PREFIX = "clone";
@@ -82,8 +82,10 @@ export function previewName(branch: string): string {
 
   const name = nameFor(branch);
 
-  if (name === MAIN_SITE) {
-    refuse(branch, "main is the team's site");
+  if (name === MAIN_SITE || name === PREVIEWS_SITE) {
+    const reason = `${name} is a long-lived copy`;
+
+    refuse(branch, reason);
   }
 
   if (name.startsWith(HAND_MADE_PREFIX)) {

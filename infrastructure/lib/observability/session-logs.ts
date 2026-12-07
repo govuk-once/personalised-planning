@@ -1,5 +1,5 @@
 import type { AgentsStack } from "../agents/agents-stack.js";
-import type { HostingStack } from "../hosting/hosting-stack.js";
+import type { Website } from "../hosting/hosting-stack.js";
 import type { JobsStack } from "../jobs/jobs-stack.js";
 import type { ServiceGraphStack } from "../service-graph/service-graph-stack.js";
 import {
@@ -8,11 +8,16 @@ import {
   runtimeLogGroupName,
 } from "../settings/log-group-names.js";
 
+export type WebsiteLogs = Pick<
+  Website,
+  "logGroupName" | "rumLogGroupName" | "rumAppMonitor"
+>;
+
 export type Parts = {
   serviceGraph: ServiceGraphStack;
   agents: AgentsStack;
   jobs: JobsStack;
-  hosting: HostingStack;
+  website: WebsiteLogs;
 };
 
 export type SessionLogs = {
@@ -28,8 +33,7 @@ export type SessionLogs = {
 };
 
 export function sessionLogsOf(parts: Parts): SessionLogs {
-  const { serviceGraph, agents, jobs, hosting } = parts;
-  const { website } = hosting;
+  const { serviceGraph, agents, jobs, website } = parts;
 
   return {
     website: website.logGroupName,

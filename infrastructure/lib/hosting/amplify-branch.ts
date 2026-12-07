@@ -1,21 +1,27 @@
-import { Stack } from "aws-cdk-lib";
 import * as amplify from "aws-cdk-lib/aws-amplify";
-import type * as iam from "aws-cdk-lib/aws-iam";
-import type * as lambda from "aws-cdk-lib/aws-lambda";
 import type { Construct } from "constructs";
 
 import type { CloneSettings } from "../settings/clone-settings.js";
-import type { UserMonitoring } from "./user-monitoring.js";
+import { APP_REGION } from "../settings/regions.js";
 
-export function branchVariables(api: lambda.IFunction) {
+export type BranchParts = {
+  appId: string;
+  stage: string;
+  computeRoleArn: string;
+  apiName: string;
+  monitorId: string;
+  sourceMapsBucket: string;
+};
+
+export function backendVariables(apiName: string) {
   return [
     {
       name: "BACKEND_FUNCTION_NAME",
-      value: api.functionName,
+      value: apiName,
     },
     {
       name: "BACKEND_REGION",
-      value: api.env.region,
+      value: APP_REGION,
     },
     {
       name: "MOCK_MODE",
@@ -24,21 +30,19 @@ export function branchVariables(api: lambda.IFunction) {
   ];
 }
 
-function monitoringVariables(monitoring: UserMonitoring) {
-  const { monitor, sourceMaps } = monitoring;
-
+function monitoringVariables(parts: BranchParts) {
   return [
     {
       name: "NEXT_PUBLIC_RUM_APP_MONITOR_ID",
-      value: monitor.attrId,
+      value: parts.monitorId,
     },
     {
       name: "NEXT_PUBLIC_RUM_REGION",
-      value: Stack.of(monitor).region,
+      value: APP_REGION,
     },
     {
       name: "SOURCE_MAPS_BUCKET",
-      value: sourceMaps.bucketName,
+      value: parts.sourceMapsBucket,
     },
   ];
 }
@@ -46,23 +50,20 @@ function monitoringVariables(monitoring: UserMonitoring) {
 export function amplifyBranch(
   scope: Construct,
   settings: CloneSettings,
-  app: amplify.CfnApp,
-  computeRole: iam.IRole,
-  api: lambda.IFunction,
-  monitoring: UserMonitoring,
+  parts: BranchParts,
 ): amplify.CfnBranch {
-  const backend = branchVariables(api);
-  const browser = monitoringVariables(monitoring);
+  const backend = backendVariables(parts.apiName);
+  const browser = monitoringVariables(parts);
   const environmentVariables = [...backend, ...browser];
 
   return new amplify.CfnBranch(scope, "WebsiteBranch", {
-    appId: app.attrAppId,
+    appId: parts.appId,
     branchName: settings.branch,
     description: `Built from ${settings.branch}`,
-    stage: "PRODUCTION",
+    stage: parts.stage,
     framework: "Next.js - SSR",
     enableAutoBuild: false,
-    computeRoleArn: computeRole.roleArn,
+    computeRoleArn: parts.computeRoleArn,
     environmentVariables,
   });
 }

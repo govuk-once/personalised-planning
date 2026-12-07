@@ -1,6 +1,7 @@
-import { ADDRESS, DEFAULTS, type SettingKey } from "./defaults.js";
+import { ADDRESS, DEFAULTS, PREVIEW, type SettingKey } from "./defaults.js";
 import { checkedAddress, checkedName } from "./name-checks.js";
 import { prefixOf } from "./names.js";
+import { checkedPreview, type Preview } from "./preview-kinds.js";
 import { checkSettings } from "./setting-checks.js";
 
 export type CloneSettings = typeof DEFAULTS & {
@@ -8,6 +9,7 @@ export type CloneSettings = typeof DEFAULTS & {
   address: string;
   prefix: string;
   account: string;
+  preview: Preview;
 };
 
 export type ReadSetting = (key: string) => string | undefined;
@@ -45,6 +47,8 @@ export function cloneSettings(
   const prefix = prefixOf(name);
   const requestedAddress = read(ADDRESS) ?? name;
   const address = checkedAddress(name, requestedAddress);
+  const requestedPreview = read(PREVIEW);
+  const preview = checkedPreview(name, requestedPreview);
 
   return {
     ...settings,
@@ -52,5 +56,6 @@ export function cloneSettings(
     address,
     prefix,
     account,
+    preview,
   };
 }

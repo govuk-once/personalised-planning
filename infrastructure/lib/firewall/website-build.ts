@@ -8,14 +8,20 @@ import { headCommit } from "../source-commit.js";
 export type WebsiteBranch = {
   appId: string;
   branchName: string;
+  reason: string;
 };
+
+export function deployReason(): string {
+  const commit = headCommit() ?? "an unknown commit";
+
+  return `Deploy of ${commit}`;
+}
 
 export function buildWebsite(
   scope: Construct,
   website: WebsiteBranch,
 ): cr.AwsCustomResource {
   const stack = Stack.of(scope);
-  const commit = headCommit() ?? "an unknown commit";
 
   const branches = stack.formatArn({
     service: "amplify",
@@ -39,7 +45,7 @@ export function buildWebsite(
       appId: website.appId,
       branchName: website.branchName,
       jobType: "RELEASE",
-      jobReason: `Deploy of ${commit}`,
+      jobReason: website.reason,
     },
     physicalResourceId,
   };

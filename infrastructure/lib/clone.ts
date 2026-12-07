@@ -2,6 +2,7 @@ import { type App, Tags } from "aws-cdk-lib";
 
 import { ApplicationStack } from "./application-stack.js";
 import { FirewallStack } from "./firewall/firewall-stack.js";
+import { PreviewStack } from "./previews/preview-stack.js";
 import type { CloneSettings } from "./settings/clone-settings.js";
 import { CLONE_TAG } from "./settings/names.js";
 import { firewallStackName } from "./settings/resource-names.js";
@@ -50,4 +51,20 @@ export function createClone(app: App, settings: CloneSettings): Clone {
     application,
     firewall,
   };
+}
+
+export function createPreview(app: App, settings: CloneSettings): PreviewStack {
+  const preview = new PreviewStack(app, settings.prefix, {
+    settings,
+    description: `${settings.name}: preview of ${settings.branch}, ${settings.preview}`,
+    env: {
+      account: settings.account,
+      region: APP_REGION,
+    },
+  });
+
+  Tags.of(app).add(CLONE_TAG, settings.name);
+  keepEveryLogForAYear(app);
+
+  return preview;
 }

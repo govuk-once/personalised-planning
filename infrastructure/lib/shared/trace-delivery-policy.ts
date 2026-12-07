@@ -4,7 +4,13 @@ import * as xray from "aws-cdk-lib/aws-xray";
 import type { Construct } from "constructs";
 
 import type { CloneSettings } from "../settings/clone-settings.js";
-import { AGENTS, type AgentName, runtimeName } from "../settings/names.js";
+import {
+  AGENTS,
+  type AgentName,
+  PREVIEWS_SITE,
+  prefixOf,
+  runtimeName,
+} from "../settings/names.js";
 import { gatewayName, traceDeliveryName } from "../settings/resource-names.js";
 import { agentCoreArn } from "./agentcore-principal.js";
 
@@ -54,12 +60,21 @@ function allowDelivery(scope: Construct, prefix: string): iam.PolicyStatement {
   });
 }
 
+function tracedPrefix(settings: CloneSettings): string {
+  if (settings.name === PREVIEWS_SITE) {
+    return prefixOf("*");
+  }
+
+  return settings.prefix;
+}
+
 export function traceDeliveryPolicy(
   scope: Construct,
   settings: CloneSettings,
 ): xray.CfnResourcePolicy {
   const stack = Stack.of(scope);
-  const statement = allowDelivery(scope, settings.prefix);
+  const traced = tracedPrefix(settings);
+  const statement = allowDelivery(scope, traced);
   const policyName = traceDeliveryName(settings.prefix);
 
   const document = new iam.PolicyDocument({

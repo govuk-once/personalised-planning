@@ -14,8 +14,10 @@ export type SettingKey = keyof typeof DEFAULTS;
 
 export const ADDRESS = "address";
 
+export const PREVIEW = "preview";
+
 export function settingNames(): string[] {
   const keys = Object.keys(DEFAULTS);
 
-  return [ADDRESS, ...keys];
+  return [ADDRESS, PREVIEW, ...keys];
 }

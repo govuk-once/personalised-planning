@@ -1,6 +1,6 @@
 import { App } from "aws-cdk-lib";
 
-import { createClone } from "../lib/clone.js";
+import { createClone, createPreview } from "../lib/clone.js";
 import { cloneSettings } from "../lib/settings/clone-settings.js";
 import { checkSettingNames } from "../lib/settings/name-checks.js";
 import { withSavedSettings } from "../lib/settings/saved-settings.js";
@@ -20,4 +20,8 @@ checkSettingNames(given);
 
 const settings = cloneSettings(read, account);
 
-createClone(app, settings);
+if (settings.preview === "") {
+  createClone(app, settings);
+} else {
+  createPreview(app, settings);
+}

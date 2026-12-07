@@ -4,11 +4,11 @@ import type { Construct } from "constructs";
 export function customDomain(
   scope: Construct,
   domainName: string,
-  app: amplify.CfnApp,
+  appId: string,
   branch: amplify.CfnBranch,
 ): amplify.CfnDomain {
   return new amplify.CfnDomain(scope, "WebsiteDomain", {
-    appId: app.attrAppId,
+    appId,
     domainName,
     enableAutoSubDomain: false,
     subDomainSettings: [

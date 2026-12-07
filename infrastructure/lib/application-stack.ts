@@ -10,6 +10,7 @@ import {
 } from "./hosting/site-parameters.js";
 import { JobsStack } from "./jobs/jobs-stack.js";
 import { observeSessions } from "./observability/observe-sessions.js";
+import { shareWithPreviews } from "./previews/shared-site.js";
 import { ServiceGraphStack } from "./service-graph/service-graph-stack.js";
 import type { CloneSettings } from "./settings/clone-settings.js";
 import { traceDeliveryPolicy } from "./shared/trace-delivery-policy.js";
@@ -66,7 +67,15 @@ export class ApplicationStack extends Stack {
       hosting,
     };
 
-    const sessions = observeSessions(this, settings, parts);
+    const sessions = observeSessions(this, settings, {
+      ...parts,
+      website: hosting.website,
+    });
+
+    shareWithPreviews(this, settings, {
+      website: hosting.website,
+      apiName: jobs.api.functionName,
+    });
 
     applicationOutputs(this, {
       ...parts,

@@ -21,6 +21,6 @@ if ! is_own; then
   refuse_others
 fi
 
-cdk_quietly destroy --all -c name="$NAME" --force
+cdk_quietly destroy --all -c name="$NAME" -c branch="$BRANCH" -c preview=frontend --force
 output deleted yes
 echo "Deleted $STACK, the preview of $BRANCH"

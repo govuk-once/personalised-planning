@@ -16,6 +16,8 @@ import { nodeFunction } from "./node-function.js";
 
 const MAX_WORKERS = 100;
 
+const PREVIEW_WORKERS = 10;
+
 export type Agents = {
   planner: agentcore.IBedrockAgentRuntime;
   conversation: agentcore.IBedrockAgentRuntime;
@@ -37,6 +39,14 @@ function workerEnvironment(
   };
 }
 
+function workersFor(settings: CloneSettings): number {
+  if (settings.preview === "") {
+    return MAX_WORKERS;
+  }
+
+  return PREVIEW_WORKERS;
+}
+
 export function workerFunction(
   scope: Construct,
   settings: CloneSettings,
@@ -47,6 +57,7 @@ export function workerFunction(
   const timeout = Duration.seconds(WORKER_TIMEOUT_SECONDS);
   const maxEventAge = Duration.seconds(MAX_EVENT_AGE_SECONDS);
   const environment = workerEnvironment(settings, table, agents);
+  const reservedConcurrentExecutions = workersFor(settings);
 
   const worker = nodeFunction(scope, "Worker", {
     functionName,
@@ -54,7 +65,7 @@ export function workerFunction(
     entry: "worker-handler.ts",
     timeout,
     environment,
-    reservedConcurrentExecutions: MAX_WORKERS,
+    reservedConcurrentExecutions,
   });
 
   worker.configureAsyncInvoke({

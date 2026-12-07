@@ -2,6 +2,9 @@
 
 set -euo pipefail
 
+HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/preview-parts.sh"
+
 ACTION="${1:?Usage: preview-comment.sh deploy|delete <outcome>}"
 OUTCOME="${2:?Usage: preview-comment.sh deploy|delete <outcome>}"
 MARKER="<!-- pp-preview -->"
@@ -14,15 +17,21 @@ deployed() {
 
   cat << EOF
 $MARKER
-Preview \`$NAME\` is ready, on the GDS VPN: its name is the start of its address.
+Preview \`$NAME\` is ready, on the GDS VPN: its name is the start of its address, and its
+password is \`previews\`'s.
+
+- New, from this branch: $(new_parts "$KIND").
+- Shared with \`previews\`: $(shared_parts "$KIND").
 
 <details><summary>About it</summary>
 
+- Label: \`deploy-$KIND\`
 - Branch: \`$BRANCH\`
 - Commit: \`${COMMIT:0:7}\`
 - Deploy and website build: $took
-- Stacks: \`$STACK\` and \`$FIREWALL_STACK\`
-- It is deleted when the \`deploy\` label comes off or this pull request closes.
+- Stack: \`$STACK\`
+- Swapping the label changes what it holds. It is deleted when the label comes off or this
+  pull request closes.
 
 </details>
 EOF

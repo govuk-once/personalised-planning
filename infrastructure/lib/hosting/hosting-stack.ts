@@ -25,8 +25,10 @@ export type Website = {
   branchName: string;
   url: string;
   amplifyUrl: string;
+  computeRoleArn: string;
   logGroupName: string;
   rumAppMonitor: string;
+  rumAppMonitorId: string;
   rumLogGroupName: string;
   sourceMapsBucket: string;
   visitsAlarm: string;
@@ -54,8 +56,15 @@ export class HostingStack extends NestedStack {
     const domainName = websiteDomain(settings.address);
     const monitoring = userMonitoring(this, settings, domainName);
     const { monitor, sourceMaps } = monitoring;
-    const branch = amplifyBranch(this, settings, app, compute, api, monitoring);
-    const domain = customDomain(this, domainName, app, branch);
+    const branch = amplifyBranch(this, settings, {
+      appId: app.attrAppId,
+      stage: "PRODUCTION",
+      computeRoleArn: compute.roleArn,
+      apiName: api.functionName,
+      monitorId: monitor.attrId,
+      sourceMapsBucket: sourceMaps.bucketName,
+    });
+    const domain = customDomain(this, domainName, app.attrAppId, branch);
     const url = `https://${domain.domainName}`;
     const amplifyUrl = `https://${branch.attrBranchName}.${app.attrDefaultDomain}`;
     const logs = websiteLogs(this, app, service);
@@ -73,8 +82,10 @@ export class HostingStack extends NestedStack {
       branchName: branch.attrBranchName,
       url,
       amplifyUrl,
+      computeRoleArn: compute.roleArn,
       logGroupName: logs.logGroupName,
       rumAppMonitor: monitor.name,
+      rumAppMonitorId: monitor.attrId,
       rumLogGroupName: monitoring.logGroupName,
       sourceMapsBucket: sourceMaps.bucketName,
       visitsAlarm: alarm.alarmName,

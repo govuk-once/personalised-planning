@@ -1,4 +1,4 @@
-import { CLONE_TAG, MAIN_SITE } from "#lib/settings/names.js";
+import { CLONE_TAG, MAIN_SITE, PREVIEWS_SITE } from "#lib/settings/names.js";
 import { HAND_MADE_PREFIX } from "#lib/settings/preview-name.js";
 
 export const LONGEST_DAYS = 7;
@@ -41,7 +41,9 @@ function isCopy(stack: StackSummary): boolean {
 }
 
 function isKept(name: string): boolean {
-  return name === MAIN_SITE || name.startsWith(HAND_MADE_PREFIX);
+  const longLived = name === MAIN_SITE || name === PREVIEWS_SITE;
+
+  return longLived || name.startsWith(HAND_MADE_PREFIX);
 }
 
 function daysSince(time: string, now: Date): number {

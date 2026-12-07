@@ -5,7 +5,7 @@ import { App } from "aws-cdk-lib";
 import type * as lambda from "aws-cdk-lib/aws-lambda";
 
 import { createClone } from "#lib/clone.js";
-import { branchVariables } from "#lib/hosting/amplify-branch.js";
+import { backendVariables } from "#lib/hosting/amplify-branch.js";
 import { cdkJsonContext } from "#lib/settings/cdk-context.js";
 import { cloneSettings } from "#lib/settings/clone-settings.js";
 
@@ -43,7 +43,7 @@ app.synth();
 const mcp = serviceGraph.mcp.node.defaultChild as lambda.CfnFunction;
 const bundle = mcp.getMetadata("aws:asset:path") as string;
 const agents = agentEnvironments(settings);
-const variables = branchVariables(jobs.api);
+const variables = backendVariables(jobs.api.functionName);
 const website = websiteEnvironment(variables, backend.api);
 
 writeEnvFile("planner", agents.planner);

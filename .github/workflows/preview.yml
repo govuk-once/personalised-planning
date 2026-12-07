@@ -13,10 +13,13 @@ jobs:
       vars.PREVIEW_DEPLOYS == 'on'
       && github.event.pull_request.head.repo.full_name == github.repository
       && (
-        github.event.label.name == 'deploy'
+        contains(fromJSON('["deploy-frontend", "deploy-everything"]'), github.event.label.name)
         || (
-          contains(github.event.pull_request.labels.*.name, 'deploy')
-          && contains(fromJSON('["synchronize", "reopened", "closed"]'), github.event.action)
+          contains(fromJSON('["synchronize", "reopened", "closed"]'), github.event.action)
+          && (
+            contains(github.event.pull_request.labels.*.name, 'deploy-frontend')
+            || contains(github.event.pull_request.labels.*.name, 'deploy-everything')
+          )
         )
       )
     runs-on: ubuntu-latest
@@ -44,29 +47,35 @@ jobs:
         with:
           role-to-assume: ${{ secrets.DEV_DEPLOYMENT_ROLE }}
 
+      - name: Choose
+        id: choose
+        env:
+          ACTION: ${{ github.event.action }}
+          EVERYTHING: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-everything') }}
+          FRONTEND: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-frontend') }}
+        run: infrastructure/scripts/workflows/preview-kind.sh
+
       - name: Deploy
         id: deploy
-        if: >-
-          github.event.pull_request.state == 'open'
-          && contains(fromJSON('["labeled", "synchronize", "reopened"]'), github.event.action)
+        if: steps.choose.outputs.kind != 'none'
         env:
-          SITE_PASSWORD: ${{ secrets.PREVIEW_SITE_PASSWORD }}
-        run: infrastructure/scripts/workflows/preview-deploy.sh "$BRANCH"
+          KIND: ${{ steps.choose.outputs.kind }}
+        run: infrastructure/scripts/workflows/preview-deploy.sh "$BRANCH" "$KIND"
 
       - name: Say how the deploy went
         if: always() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
         env:
           GH_TOKEN: ${{ github.token }}
           OUTCOME: ${{ steps.deploy.outcome }}
+          KIND: ${{ steps.choose.outputs.kind }}
           NAME: ${{ steps.deploy.outputs.name }}
           STACK: ${{ steps.deploy.outputs.stack }}
-          FIREWALL_STACK: ${{ steps.deploy.outputs.firewall_stack }}
           SECONDS_TAKEN: ${{ steps.deploy.outputs.seconds }}
         run: infrastructure/scripts/workflows/preview-comment.sh deploy "$OUTCOME"
 
       - name: Delete
         id: delete
-        if: contains(fromJSON('["unlabeled", "closed"]'), github.event.action)
+        if: steps.choose.outputs.kind == 'none'
         run: infrastructure/scripts/workflows/preview-remove.sh "$BRANCH"
 
       - name: Say the preview was deleted

@@ -5,6 +5,7 @@ import type { Construct } from "constructs";
 
 import type { CloneSettings } from "../settings/clone-settings.js";
 import { rumLogGroupPrefix } from "../settings/log-group-names.js";
+import { anyWebsiteDomain, PREVIEWS_SITE } from "../settings/names.js";
 import { browserMonitoringName } from "../settings/resource-names.js";
 import { keepServiceLogGroup } from "../shared/service-log-group.js";
 import { anyoneMaySend, monitorArn } from "./monitor-access.js";
@@ -24,6 +25,16 @@ function logGroupOf(name: string, monitor: rum.CfnAppMonitor): string {
   return Fn.join("", [start, idStart]);
 }
 
+function monitoredDomains(settings: CloneSettings, domain: string): string[] {
+  if (settings.name === PREVIEWS_SITE) {
+    const anyCopy = anyWebsiteDomain();
+
+    return [anyCopy];
+  }
+
+  return [domain];
+}
+
 export function userMonitoring(
   scope: Construct,
   settings: CloneSettings,
@@ -33,10 +44,11 @@ export function userMonitoring(
   const arn = monitorArn(scope, name);
   const policyDocument = anyoneMaySend(scope, arn);
   const sourceMaps = sourceMapsBucket(scope, settings, arn);
+  const domainList = monitoredDomains(settings, domain);
 
   const monitor = new rum.CfnAppMonitor(scope, "UserMonitoring", {
     name,
-    domainList: [domain],
+    domainList,
     platform: "Web",
     cwLogEnabled: true,
     customEvents: {

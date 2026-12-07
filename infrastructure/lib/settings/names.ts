@@ -10,8 +10,14 @@ export const WEBSITE_ZONE = "development.pp.once.service.gov.uk";
 
 export const MAIN_SITE = "main";
 
+export const PREVIEWS_SITE = "previews";
+
 export function websiteDomain(cloneName: string): string {
   return `${cloneName}.${WEBSITE_ZONE}`;
+}
+
+export function anyWebsiteDomain(): string {
+  return `*.${WEBSITE_ZONE}`;
 }
 
 export function prefixOf(cloneName: string): string {

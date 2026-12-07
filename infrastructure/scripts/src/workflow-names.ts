@@ -1,6 +1,11 @@
 import { DEFAULTS } from "#lib/settings/defaults.js";
 import { checkedName } from "#lib/settings/name-checks.js";
-import { MAIN_SITE, prefixOf, websiteDomain } from "#lib/settings/names.js";
+import {
+  MAIN_SITE,
+  PREVIEWS_SITE,
+  prefixOf,
+  websiteDomain,
+} from "#lib/settings/names.js";
 import { HAND_MADE_PREFIX, previewName } from "#lib/settings/preview-name.js";
 import { APP_REGION } from "#lib/settings/regions.js";
 import { firewallStackName } from "#lib/settings/resource-names.js";
@@ -50,7 +55,16 @@ function deploymentOf(kind: string, value: string): Deployment {
     };
   }
 
-  throw new Error("Say preview <branch>, clone <name> or main");
+  if (kind === "previews") {
+    const name = checkedName(PREVIEWS_SITE);
+
+    return {
+      name,
+      branch: DEFAULTS.branch,
+    };
+  }
+
+  throw new Error("Say preview <branch>, clone <name>, main or previews");
 }
 
 function namesOf(deployment: Deployment) {
@@ -61,6 +75,7 @@ function namesOf(deployment: Deployment) {
     BRANCH: deployment.branch,
     STACK: stack,
     FIREWALL_STACK: firewallStackName(stack),
+    PREVIEWS_STACK: prefixOf(PREVIEWS_SITE),
     DOMAIN: websiteDomain(deployment.name),
     APP_REGION,
   };

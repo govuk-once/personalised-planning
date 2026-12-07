@@ -6,7 +6,7 @@ import type { FirewallOutputName } from "../output-names.js";
 import type { CloneSettings } from "../settings/clone-settings.js";
 import { addOutputs } from "../shared/stack-outputs.js";
 import { firewallLogs } from "./firewall-logs.js";
-import { buildWebsite } from "./website-build.js";
+import { buildWebsite, deployReason } from "./website-build.js";
 import { websiteFirewall } from "./web-acl.js";
 
 type FirewallProps = StackProps & {
@@ -25,6 +25,7 @@ export class FirewallStack extends Stack {
     const build = buildWebsite(this, {
       appId: website.appId,
       branchName: settings.branch,
+      reason: deployReason(),
     });
 
     build.node.addDependency(firewall.association);

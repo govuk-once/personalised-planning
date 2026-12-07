@@ -44,7 +44,7 @@ export function observeSessions(
   const dashboard = sessionDashboard(scope, {
     name,
     traceGroup: groupName,
-    monitor: parts.hosting.website.rumAppMonitor,
+    monitor: parts.website.rumAppMonitor,
     logs,
   });
 
