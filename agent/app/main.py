@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import json
+import os
 import time
 import uuid
 
@@ -15,7 +16,9 @@ INSTANCE_ID = str(uuid.uuid4())
 
 load_dotenv()  # must come before secrets_manager call
 
-load_secrets_into_env("planner-agent", region="eu-west-2")
+SETTINGS_SECRET = os.getenv("AGENT_SETTINGS_SECRET", "planner-agent")
+if SETTINGS_SECRET:
+    load_secrets_into_env(SETTINGS_SECRET, region="eu-west-2")
 
 from planner_logic import run_planner  # noqa: E402
 
