@@ -8,7 +8,7 @@ permissions: {}
 
 jobs:
   preview:
-    name: Preview (${{ github.event.action }})
+    name: Preview
     if: >-
       vars.PREVIEW_DEPLOYS == 'on'
       && github.event.pull_request.head.repo.full_name == github.repository
@@ -27,15 +27,9 @@ jobs:
     permissions:
       id-token: write
       contents: read
-      pull-requests: write
     concurrency:
       group: preview-${{ github.event.pull_request.head.ref }}
       cancel-in-progress: false
-    env:
-      BRANCH: ${{ github.event.pull_request.head.ref }}
-      PR: ${{ github.event.pull_request.number }}
-      COMMIT: ${{ github.event.pull_request.head.sha }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,41 +41,5 @@ jobs:
         with:
           role-to-assume: ${{ secrets.DEV_DEPLOYMENT_ROLE }}
 
-      - name: Choose
-        id: choose
-        env:
-          ACTION: ${{ github.event.action }}
-          EVERYTHING: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-everything') }}
-          FRONTEND: ${{ contains(github.event.pull_request.labels.*.name, 'deploy-frontend') }}
-        run: infrastructure/scripts/workflows/preview-kind.sh
-
-      - name: Deploy
-        id: deploy
-        if: steps.choose.outputs.kind != 'none'
-        env:
-          KIND: ${{ steps.choose.outputs.kind }}
-        run: infrastructure/scripts/workflows/preview-deploy.sh "$BRANCH" "$KIND"
-
-      - name: Say how the deploy went
-        if: always() && (steps.deploy.outcome == 'success' || steps.deploy.outcome == 'failure')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OUTCOME: ${{ steps.deploy.outcome }}
-          KIND: ${{ steps.choose.outputs.kind }}
-          NAME: ${{ steps.deploy.outputs.name }}
-          STACK: ${{ steps.deploy.outputs.stack }}
-          SECONDS_TAKEN: ${{ steps.deploy.outputs.seconds }}
-        run: infrastructure/scripts/workflows/preview-comment.sh deploy "$OUTCOME"
-
-      - name: Delete
-        id: delete
-        if: steps.choose.outputs.kind == 'none'
-        run: infrastructure/scripts/workflows/preview-remove.sh "$BRANCH"
-
-      - name: Say the preview was deleted
-        if: always() && (steps.delete.outputs.deleted == 'yes' || steps.delete.outcome == 'failure')
-        env:
-          GH_TOKEN: ${{ github.token }}
-          OUTCOME: ${{ steps.delete.outcome }}
-          NAME: ${{ steps.delete.outputs.name }}
-        run: infrastructure/scripts/workflows/preview-comment.sh delete "$OUTCOME"
+      - name: Deploy or delete
+        run: infrastructure/scripts/workflows/preview.sh

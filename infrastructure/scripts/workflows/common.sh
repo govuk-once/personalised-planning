@@ -8,12 +8,6 @@ fail() {
   exit 1
 }
 
-output() {
-  if [ -n "${GITHUB_OUTPUT:-}" ]; then
-    echo "$1=$2" >> "$GITHUB_OUTPUT"
-  fi
-}
-
 load_names() {
   local names
 
@@ -24,10 +18,6 @@ load_names() {
   if [ -n "${GITHUB_ACTIONS:-}" ]; then
     echo "::add-mask::$DOMAIN"
   fi
-
-  output name "$NAME"
-  output stack "$STACK"
-  output firewall_stack "$FIREWALL_STACK"
 }
 
 describe_stack() {

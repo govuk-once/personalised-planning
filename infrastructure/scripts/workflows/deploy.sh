@@ -74,6 +74,5 @@ wait_for_website() {
 deploy_and_build() {
   deploy_stacks
   wait_for_website
-  output seconds "$SECONDS"
   echo "Deployed $STACK from $BRANCH and built its website"
 }
