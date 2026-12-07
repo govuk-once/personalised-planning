@@ -34,6 +34,4 @@ jobs:
           role-to-assume: ${{ secrets.DEV_DEPLOYMENT_ROLE }}
 
       - name: Update
-        env:
-          CLONE: ${{ inputs.clone }}
-        run: infrastructure/scripts/workflows/clone-deploy.sh "$CLONE"
+        run: infrastructure/scripts/workflows/clone-deploy.sh

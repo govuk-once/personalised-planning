@@ -1,17 +1,4 @@
-#!/usr/bin/env bash
-
-set -euo pipefail
-
-HERE="$(cd "$(dirname "$0")" && pwd)"
-. "$HERE/common.sh"
-. "$HERE/deploy.sh"
-. "$HERE/preview-parts.sh"
-
-USAGE="Usage: preview-deploy.sh <branch> frontend|everything"
-KIND="${2:?$USAGE}"
-
-load_names preview "${1:?$USAGE}" || exit 1
-output kind "$KIND"
+# shellcheck shell=bash
 
 previews_branch() {
   aws cloudformation describe-stacks --stack-name "$PREVIEWS_STACK" --region "$APP_REGION" \
@@ -58,13 +45,37 @@ wait_for_address() {
   fail "The preview's address wasn't ready after 10 minutes"
 }
 
-require_previews
-require_own_or_new
-cdk_quietly deploy --all -c name="$NAME" -c branch="$BRANCH" -c preview="$KIND" \
-  --require-approval never
-wait_for_website
-wait_for_address
-output seconds "$SECONDS"
-echo "Deployed $STACK, a $KIND preview of $BRANCH, in $SECONDS seconds"
-echo "New: $(new_parts "$KIND")"
-echo "Shared with $PREVIEWS_STACK: $(shared_parts "$KIND")"
+deploy_preview() {
+  load_names preview "$1" || exit 1
+  require_previews
+  require_own_or_new
+  cdk_quietly deploy --all -c name="$NAME" -c branch="$BRANCH" -c preview="$2" \
+    --require-approval never
+  wait_for_website
+  wait_for_address
+  OUTCOME=ready
+  echo "Ready in $(took). New: $(new_parts "$2"). From $PREVIEWS_STACK: $(shared_parts "$2")."
+}
+
+remove_preview() {
+  if ! load_names preview "$1"; then
+    OUTCOME=absent
+    return
+  fi
+
+  read_stack
+
+  if [ -z "$STATUS" ]; then
+    echo "$BRANCH has no preview"
+    OUTCOME=absent
+    return
+  fi
+
+  if ! is_own; then
+    refuse_others
+  fi
+
+  cdk_quietly destroy --all -c name="$NAME" -c branch="$BRANCH" -c preview=frontend --force
+  OUTCOME=deleted
+  echo "Deleted $STACK"
+}
