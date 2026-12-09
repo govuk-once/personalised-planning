@@ -1,13 +1,14 @@
 # Service graph experiments
 
-**Status:** draft for review, 8 December 2026.
+**Status:** draft for review, 9 December 2026.
 **Source:** the priority (Y) items on the service graph Mural board.
 **Audience:** the Personalised Planning team.
 **Owner:** the data science function, which designs and runs the experiments.
 **Decisions:** made by the Personalised Planning team.
 
 This document sets out experiments to test whether changes to the service graph make the
-planner's plans better, or the system less complex and easier to maintain without compromising performance. For each experiment it covers:
+planner's plans better, or the system less complex and easier to maintain without compromising
+performance. For each experiment it covers:
 
 - what we're testing and why;
 - the variants we'll compare;
@@ -42,6 +43,7 @@ Planning team decides whether each winner is adopted.
 | Date | Change |
 |---|---|
 | 8 December 2026 | First draft for review. |
+| 9 December 2026 | Tool results are now captured by the planner and stored by the harness with each plan, rather than logged by the graph server. Consistency fixes throughout. |
 
 ## TL;DR
 
@@ -86,8 +88,10 @@ becomes the new champion. A loser changes nothing. The order is:
    champion, it tells us whether growing the graph adds anything on top of search.
 4. **E4 arm C1**, Right for this person. Turns free-text eligibility into checkable rules, if a
    diagnosis of existing runs shows missing rules cause a real share of the wrong steps.
-5. **E5** and 6. **E6**, the moonshots. They depend on review time from information
-   architects (IA) and subject matter experts (SMEs).
+5. **E5 arm T1**, Coverage (moonshot). Adds a task layer. Depends on review time from
+   information architects (IA).
+6. **E6 arms R1, then R2**, Right for this person (moonshot). Adds actors. Depends on time from
+   subject matter experts (SMEs).
 
 The final champion is compared with R-SG, to show the total change, and with **R-WEB** (no
 graph, just GOV.UK search and page fetching, as in the original POC), to show what the graph
@@ -183,7 +187,9 @@ time are a budget.
   such as structure consistency in E5. These are read before a decision but don't decide it.
 - **Sources.** Recall, precision and F1 come from the answer keys (Route 1). Relevance, the
   irrelevant-step rate, contradicted steps and faithfulness come from LLM judges (Route 2).
-  Tokens and response time come from the run and tool logs.
+  Faithfulness is judged against the tool results stored with each plan. Tokens and response
+  time come from the run statistics stored alongside them (see
+  [tool-result capture](#what-needs-building)).
 
 ### What counts as a win
 
@@ -295,7 +301,7 @@ extra run a winner needs to measure its noise floor.
 
 | Step | Build effort | Scored runs | Main dependency |
 |---|---|---|---|
-| P0 | Large: variants, deploy script, R-WEB tools, `compare.py`, full tool logging, faithfulness judge (before step 2) | 6 (R-SG twice, R-WEB twice blocked and twice unblocked) | None |
+| P0 | Large: variants, deploy script, R-WEB tools, `compare.py`, tool-result capture, faithfulness judge (before step 2) | 6 (R-SG twice, R-WEB twice blocked and twice unblocked) | None |
 | 1. E3 D1 | Small: one variant | 1 to 2 | P0 |
 | 2. E1 A1 | Small to medium: reuses the R-WEB tools | 2 to 3 | P0 |
 | 3. E2 B1 | Large: audit, rule and curated nodes | 1 to 2 | Curation time |
@@ -361,6 +367,11 @@ a priority have no definition yet; see the [summary tables](#summary-tables).
 | **Recall** | The share of the steps a person needs that appear in their plan. "Full-guide recall" counts every applicable step in the guide. |
 | **Precision** | The share of the steps in a plan that the person actually needs. |
 | **F1** | A single score that balances precision and recall. |
+| **Blocked step** | A step the person can't take yet, or at all (for example a test they're too young for), that their plan still lists as something to do. Counted from the answer keys, which mark these steps separately from ordinary misses (Route 1). |
+| **Contradicted step** | A step on the right topic that a fact about the person rules out, as classified by the relevance judge (Route 2). The contradicted rate is the share of a plan's tasks judged this way. |
+| **Irrelevant-step rate** | The share of a plan's tasks the relevance judge classifies as irrelevant to the person (Route 2). |
+| **Faithfulness** | Whether the facts in a plan (fees, deadlines, eligibility) are supported by the tool results the planner received in that run. |
+| **Tool results** | What each of the planner's tool calls returned in a run, with the call's arguments, stored with the plan together with the run's tokens and timings. |
 | **Noise floor** | How much scores change between two identical runs. An experiment must beat it to count. Measured by an "A/A" run: the same baseline run twice. |
 | **Leakage** | The planner reading the same step-by-step guide the answer key was built from, which makes recall look better than it is. |
 | **Blocked / unblocked** | Arms at risk of leakage run twice: once with step-by-step pages blocked from the planner's tools, once without. |
@@ -442,8 +453,14 @@ baseline.
 ### The evaluation tooling expects a deployed planner
 
 `metrics.harness generate` sends requests to a deployed AgentCore runtime
-(`--agent-runtime-arn`). That fits our decision to deploy one runtime per arm, with no changes
-to the harness.
+(`--agent-runtime-arn`). That fits our decision to deploy one runtime per arm. The harness
+needs only two additions: an arm label, and storing each plan's tool results (see P0).
+
+### Tool results aren't kept today
+
+The hosted planner returns only the plan, and the harness stores only the plan. What the
+planner's tools returned is lost when the run ends, so faithfulness can't be scored, and any
+run made before that changes can never be scored for it.
 
 ---
 
@@ -525,27 +542,26 @@ P0 provides the mechanics:
   4. Where they can't, we add plans per profile or profiles, or widen the margin deliberately
      and record why. Margins aren't set from the noise alone: that would mean accepting large
      losses just because a measure is noisy.
-  5. The margins are locked before the first challenger runs, so they can't be adjusted to
-     suit any arm's results.
+  5. The margins are locked before the first challenger runs, for E3's primary measures and
+     for every guardrail, so they can't be adjusted to suit any arm's results.
 - **Statistics.** Arms are compared with a paired bootstrap over profiles, resampling within
   each life event and weighting the two life events equally (pooling). Guardrails use
   non-inferiority tests against the margins in decision 7. The noise floor is
   measured for each champion: when an arm is merged, it runs once more, and the two runs give
   the new noise floor.
-- **Margins are locked before step 1** (decision 7), for E3's primary measures and for every
-  guardrail.
 
 ### What needs building
 
-This document is the proposal. The setup it needs is built as **separate changes**, each on
-its own branch with its own pull request, and reviewed on its own merits. This section
-outlines what each change needs; the detail lives in the change itself.
+This document is the proposal. Most of the setup it needs is planned as one OpenSpec change,
+`service-graph-experiment-setup`, whose parts can be delivered as separate pull requests. The
+faithfulness metric and the R-CHAT tool are separate changes. This section outlines what each
+part needs; the detail lives in the change itself.
 
-**Prerequisites, delivered as separate changes**
+**Prerequisites**
 
-| Change | What it delivers | Needed before |
+| Part | What it delivers | Needed before |
 |---|---|---|
-| Tool-result logging | Every tool call logged with its full result, stored with the run | The A/A runs. Without it, the baseline runs can't be scored for faithfulness later and would have to be rerun. |
+| Tool-result capture | The planner returns every tool call, with its full arguments and result, plus the run's tokens and timings, when the harness asks. The harness stores them with each plan. | The A/A runs. Without it, the baseline runs can't be scored for faithfulness later and would have to be rerun. |
 | Graph variants and blocking | `GRAPH_VARIANT` and `GRAPH_BLOCK_STEP_BY_STEP` in the graph server | The A/A runs |
 | Arm deployment | Deploy script, per-arm gateway and runtime in `agentcore.json`, per-arm prompts | The A/A runs |
 | R-WEB tools | `search_govuk` and `fetch_govuk_page`, with the allowlist, blocklist, cache and logging | The A/A runs (R-WEB) |
@@ -556,6 +572,33 @@ outlines what each change needs; the detail lives in the change itself.
 Changes needed by only one experiment, such as E2's audit or E4's translation script, are
 listed in that experiment's section and are also delivered separately.
 
+**Tool-result capture** (planner and harness)
+
+Tool results are captured in the planner, not logged by the graph server. The planner sees
+exactly what the model received, from every tool (the R-WEB tools included), already joined
+to the plan. A graph-server log would miss gateway errors and non-graph tools, would need
+joining to runs through trace IDs, and can't hold a large `plan_journey` result in one log
+entry.
+
+- **Planner** (`agent/app`). A top-level payload flag, `include_tool_results: true`, makes the
+  planner add two things to its reply:
+  - `tool_results`: every tool call in order, with its arguments, status, full result,
+    result size and duration;
+  - `run_stats`: tokens, agent cycles, duration and tool calls per tool.
+
+  Without the flag, the reply is unchanged. The backend never sends it, so production and the
+  frontend aren't affected.
+- **Harness.** `metrics.harness generate` always sends the flag. It writes each plan's tool
+  results to a file next to the plans file, and records in the plan entry a pointer to it, the
+  run statistics, and the response time it measured. A loader in `metrics/` reads them back
+  for later metrics.
+- **What it's used for:**
+  - faithfulness (every arm);
+  - the budget for tokens and response time, and the counts of tool calls;
+  - recall by source in E1 (which tool returned the page);
+  - the size of the `plan_journey` response (E2);
+  - which facts were passed to `check_eligibility` (E4 Step 0);
+  - checking that no step-by-step content reached a blocked run.
 
 **Graph server** (`mcp-servers/service-graph`)
 
@@ -567,10 +610,9 @@ listed in that experiment's section and are also delivered separately.
     defaults to `baseline`, and an unknown name stops startup.
 - A `GRAPH_BLOCK_STEP_BY_STEP` environment variable (true or false) for the blocked runs. All
   content tools respect it.
-- Log every tool call through `src/tool-log.ts`: the tool, its arguments, the **full result
-  it returned** (not just service IDs or URLs) and the trace ID. Store the logs with the run.
-  This lets each plan be matched to what the planner saw, and lets faithfulness be scored on
-  any stored run later without rerunning it.
+- Log every tool call through `src/tool-log.ts`, with the service IDs or URLs it returned, the
+  variant, the blocking flag and the trace ID. This is for checking the server's behaviour.
+  The full results used for scoring come from tool-result capture, above.
 
 **Deploying an arm**
 
@@ -603,10 +645,10 @@ listed in that experiment's section and are also delivered separately.
   unweighted), works out the noise floor per measure, and prints a table per experiment.
 - **Faithfulness (separate change, needed before step 2).** Wrong fees, deadlines or
   eligibility are worse than a missing step, and no other measure catches them. A judge checks
-  each factual claim in a plan against the tool results the planner received in that run, and
-  marks it supported, contradicted, or not in the tool results. The contradicted share is the
-  headline. It applies to every arm, and it backfills onto stored runs using judge calls only.
-  The design, prompt and hand-check are specified in its own change.
+  each factual claim in a plan against that plan's stored tool results, and marks it supported,
+  contradicted, or not in the tool results. The contradicted share is the headline. It
+  applies to every arm. Because the tool results are stored, it backfills onto earlier runs
+  using judge calls only. The design, prompt and hand-check are specified in its own change.
 - Running an arm: `python -m metrics.harness generate <profiles> --agent-runtime-arn <arm ARN>
   -G 3 --plans-out <arm>.json`, then score as usual.
 - Store baseline results under
@@ -679,12 +721,14 @@ listed in that experiment's section and are also delivered separately.
 - [ ] The noise floor is known for every measure.
 - [ ] The smallest detectable effect is known for every measure, and the margins have been
       checked against it and locked (decision 7).
-- [ ] Tool calls are logged with their full results.
+- [ ] Tool-result capture is deployed, and every A/A run has its tool results and run
+      statistics stored with its plans.
 - [ ] Before step 2: the faithfulness judge is built, spot-checked by hand, and has scored the
       stored R-SG runs and the step 1 runs.
 - [ ] One arm can be deployed, run and torn down using the deploy script and `agentcore.json`.
-- [ ] `compare.py` produces a table with columns for the arm, R-SG, R-WEB and an empty R-CHAT
-      column, and a pass or fail against R-SG.
+- [ ] `compare.py` produces a table with columns for the arm, the champion, R-SG, R-WEB and an
+      empty R-CHAT column, a pass or fail against the champion, and the drift check against
+      R-SG.
 - [ ] Access to the GOV.UK Chat vector store has been requested.
 
 ### Questions
@@ -719,7 +763,7 @@ listed in that experiment's section and are also delivered separately.
 |---|---|
 | **Board item** | Complement SG with another source of content (chat store / Content API) |
 | **Axis / priority** | Best bets / Y |
-| **Hypothesis** | Adding a lookup against other sources of government content (a) improves recall and (b) improves content quality. |
+| **Hypothesis** | Adding a lookup against other sources of government content improves recall, without bringing in wrong or irrelevant steps. *(Restated from "(a) improves recall and (b) improves content quality"; E1 doesn't measure content quality.)* |
 | **Main measure** | Full-guide recall |
 | **Current scope** | **Arm A1 only.** The other arms come later, and whether we run them depends on A1's results. |
 | **Stack** | Coverage. Ratchet step 2. |
@@ -741,8 +785,9 @@ planner gets the same two tools as the R-WEB baseline:
 Those tools have to be built for R-WEB anyway, so this arm costs very little extra. It also
 reaches devolved and council websites, which the Content API can't.
 
-Every tool call is logged with the page it returned. That shows whether a correct step came
-from the graph or from a lookup, and lets us check the plan's facts against the source.
+Every plan is stored with its tool results, including each page a lookup returned (see P0).
+That shows whether a correct step came from the graph or from a lookup, and lets us check the
+plan's facts against the source.
 
 We expect recall to rise most, because the steps plans miss today are guidance pages that
 aren't in the graph. The main risk is plans picking up irrelevant pages.
@@ -775,8 +820,8 @@ if any, to run once we have A1's results.
 - **Reported:** fact consistency and faithfulness (claims checked against the tool results).
   These are read before a decision, because wrong facts from fetched pages are A1's main
   risk.
-- **Budget:** tokens, tool calls and response time, against R-SG (decision 8). A1 is expected
-  to use more; it only loses on this if it goes over the budget.
+- **Budget:** tokens and response time, against R-SG (decision 8). A1 is expected to use more;
+  it only loses on this if it goes over the budget. Tool calls are reported.
 - **Wins if:** it meets [the win rules](#what-counts-as-a-win) on the blocked runs.
 - **If it loses:** the champion is unchanged. Recall by source shows why: lookups that didn't
   find the page, or found it but weren't used. That decides whether A2 is worth trying.
@@ -813,13 +858,13 @@ if any, to run once we have A1's results.
 
 **Evaluation**
 
-- `truth.py score`, or a wrapper around it, reads the arm's tool log and labels each matched
-  step's URL:
+- `truth.py score`, or a wrapper around it, reads each plan's stored tool results (P0's
+  loader) and labels each matched step's URL:
   - in the graph (it's a `govuk_url` in `graph-data`);
-  - retrieved (it appears in the tool log);
+  - retrieved (a web tool returned it);
   - or neither.
 - Faithfulness comes from P0's `metrics/faithfulness.py`. For A1 it also covers facts taken
-  from fetched pages, using the logged page content.
+  from fetched pages, which are in the stored tool results.
 
 **For the later arms, if we run them**
 
@@ -885,7 +930,7 @@ if any, to run once we have A1's results.
 | **Main measure** | Full-guide recall |
 | **Arms** | **B0** (current graph) and **B1** (graph built by the frozen rule) only |
 | **Stack** | Coverage. Ratchet step 3. |
-| **Winner looks like** | B1 lifts full-guide recall above the champion (pooled), with neither life event worse and precision, irrelevant and contradicted steps holding. Labelled an optimistic estimate, because the rule was written on the same life events. |
+| **Winner looks like** | B1 lifts full-guide recall above the champion (pooled), with neither life event worse, precision, irrelevant and contradicted steps holding, and tokens and response time within budget. Labelled an optimistic estimate, because the rule was written on the same life events. |
 | **Depends on** | P0. Runs on the champion after E1, so if A1 was adopted, B1 tests whether growing the graph adds anything on top of search. |
 
 ### What we're testing and why
@@ -927,7 +972,7 @@ event, and are labelled as such. The safeguards above reduce the bias but don't 
 | Arm | Graph | What it tells us |
 |---|---|---|
 | **B0** | Current champion | Baseline |
-| **B1** | Current graph plus the nodes and life-event links chosen by the frozen rule | Whether a general inclusion rule improves plans |
+| **B1** | Current champion plus the nodes and life-event links chosen by the frozen rule | Whether a general inclusion rule improves plans |
 
 Also compared with R-WEB, and later R-CHAT (see P0). Baseline runs are reused.
 
@@ -940,7 +985,8 @@ rule works.
 - **Primary:** full-guide recall, pooled, compared with the champion.
 - **Guardrails:** precision, the irrelevant-step rate and contradicted steps.
 - **Reported:** relevance, and recall for each life event.
-- **Budget:** tokens, response time and the size of the `plan_journey` response.
+- **Budget:** tokens and response time (decision 8). The size of the `plan_journey` response,
+  which grows with the new nodes, is reported.
 - **Wins if:** it meets [the win rules](#what-counts-as-a-win). Results are labelled an
   optimistic estimate.
 - **If it loses:** the champion is unchanged. The audit labels show whether the rule missed the
@@ -1030,7 +1076,7 @@ rule works.
 | **Board item** | Remove edges from service graph |
 | **Axis / priority** | Low hanging fruit / Y |
 | **Hypothesis** | Without its RELATED edges, with each life event listing its services directly, the graph produces plans of the same quality as the current graph. |
-| **Main measure** | F1 and relevance, as a non-inferiority test |
+| **Main measure** | RELATED edges removed, with F1 and relevance no worse (a non-inferiority test) |
 | **Current scope** | **One arm, D1: RELATED edges removed, services and ordering unchanged** |
 | **Stack** | Simplification. Ratchet step 1. |
 | **Winner looks like** | D1 passes non-inferiority on F1 and relevance (pooled), with neither life event worse, so the 288 RELATED edges no longer need maintaining. |
@@ -1113,8 +1159,8 @@ measure is needed.
 
 **Open**
 
-- Is the margin (−0.03 F1, −0.02 relevance) acceptable, or should it come from the measured
-  noise floor?
+- Are the proposed margins (−0.03 F1, −0.02 relevance; decision 7) acceptable? They're set
+  from what matters to users, then checked against the measured noise after the A/A runs.
 - Does the planner's prompt lean on `enables` or `relatedServices` anywhere? If so, note it
   when reading the results, but don't change the prompt for D1.
 
@@ -1177,7 +1223,7 @@ only builds C1 if the data is part of the problem.
 
 ### Step 0: Diagnose where the errors come from
 
-Using the champion's existing runs (tool logs from `tool-log.ts`, plans, and the judge's
+Using the champion's existing runs (their plans, stored tool results and the judge's
 verdicts), sort every blocked or contradicted step for rare driving and having-a-baby profiles
 into one of three gaps:
 
@@ -1228,8 +1274,9 @@ known errors, so the result reflects a process that could be applied to the whol
   contradicted step, it looks up the node, whether it has a rule for the condition, whether
   `check_eligibility` was called with the relevant fact, and whether the fact was in the
   profile. It outputs a table of gap types per life event.
-- Check the tool logs from existing runs record enough for this. If not, rerun R-SG with
-  logging on.
+- It reads each `check_eligibility` call's arguments and verdict from the stored tool results
+  (P0's loader). Every run from the A/A runs onwards has them, so no new planner runs are
+  needed.
 
 **Translating criteria into rules (C1)**
 
@@ -1285,7 +1332,6 @@ known errors, so the result reflects a process that could be applied to the whol
 **Open**
 
 - Is "at least a third of errors are data gaps" the right gate for building C1?
-- Do the existing tool logs record which facts were passed to `check_eligibility`?
 - Some criteria may not fit the existing rule types. Extend the types, or leave those
   criteria as text?
 
@@ -1295,6 +1341,8 @@ known errors, so the result reflects a process that could be applied to the whol
   of date.
 - The plan format stays unchanged for C1. A Blocked status is only tested later, in C1b.
 - E4 uses the existing rule types rather than a new schema.
+- *Which facts were passed to `check_eligibility`?* P0's tool-result capture stores each
+  call's arguments and verdict, so Step 0 can see them.
 
 ### Stickies from the board
 
@@ -1315,9 +1363,9 @@ known errors, so the result reflects a process that could be applied to the whol
 | **Board item** | Tasks represented in SG |
 | **Axis / priority** | Moonshots / Y |
 | **Hypothesis** | Representing tasks in nodes will increase recall, precision and content quality. |
-| **Main measure** | Recall |
+| **Main measure** | Full-guide recall |
 | **Stack** | Coverage (moonshot). Ratchet step 5. |
-| **Winner looks like** | T1 lifts full-guide recall above the champion (pooled), with neither life event worse and precision, irrelevant and contradicted steps holding. |
+| **Winner looks like** | T1 lifts full-guide recall above the champion (pooled), with neither life event worse, precision, irrelevant and contradicted steps holding, and tokens and response time within budget. |
 | **Depends on** | P0, and IA review time. Runs on the champion after E4. Takes over the hierarchy and granularity question moved out of E4. |
 
 ### What we're testing and why
@@ -1352,9 +1400,11 @@ Also compared with R-WEB, and later R-CHAT (see P0). Baseline runs are reused.
 - **Primary:** full-guide recall.
 - **Guardrails:** precision, the irrelevant-step rate and contradicted steps.
 - **Budget:** tokens and response time.
-- **Reported:** structure consistency (0.03 for having a baby today) and a content-quality
-  score from an LLM judge. T1-upper is reported as an upper
-  bound only; it can't win, because it's built from the answer keys.
+- **Reported:** structure consistency and a content-quality score from an LLM judge.
+  Structure consistency is the share of pairs of plans for the same profile that a judge finds
+  structurally the same (the same number of steps, covering the same things, in the same
+  order), from 0 to 1. It's 0.03 for having a baby today. T1-upper is
+  reported as an upper bound only; it can't win, because it's built from the answer keys.
 - **Wins if:** T1 meets [the win rules](#what-counts-as-a-win).
 - **If it loses:** the champion is unchanged, and T2 isn't attempted.
 
@@ -1420,10 +1470,10 @@ of scope until T1 reports.
 |---|---|
 | **Board item** | Representing different actors in service graph |
 | **Axis / priority** | Moonshots / Y |
-| **Hypothesis** | Representing different actors in metadata will increase recall, precision and content quality. |
+| **Hypothesis** | Recording who does each service, and for whom, reduces wrong steps for people whose role varies, without lowering recall. *(Restated from "Representing different actors in metadata will increase recall, precision and content quality"; E6 is judged on wrong steps, with recall and precision as guardrails.)* |
 | **Main measure** | Contradicted steps for profiles where the user's role varies |
 | **Stack** | Right for this person (moonshot). Ratchet step 6. |
-| **Winner looks like** | R1 (then R2) cuts contradicted steps on role-swapped having-a-baby profiles below the champion's, with recall no lower. |
+| **Winner looks like** | R1 (then R2) cuts contradicted steps on role-swapped having-a-baby profiles below the champion's, with recall and precision holding, and tokens and response time within budget. |
 | **Depends on** | P0. Runs on the champion after E5; R2 runs on the champion after R1. Shares the quoted-source check with E4. Takes `audience` from E4's moved-out metadata. |
 
 ### What we're testing and why
@@ -1475,8 +1525,7 @@ Also compared with R-WEB, and later R-CHAT (see P0). Baseline runs are reused.
 - **Reported:** relevance, recall on steps specific to one person's role, and a new judge
   check: "task attributed to the right person".
 - **Wins if:** it meets [the win rules](#what-counts-as-a-win), on having a baby alone (no
-  pooling). R1 is tried first; R2 then
-  challenges the champion, which includes R1 if R1 won.
+  pooling). R1 is tried first; R2 then challenges the champion, which includes R1 if R1 won.
 - **If it loses:** the champion is unchanged. If R1 loses, R2 isn't attempted.
 
 ### What needs building
@@ -1547,15 +1596,15 @@ into two tables so it can be read without scrolling sideways.
 | ID | Stack | Ratchet step | Board item | Axis | Priority | Hypothesis | Description and arms |
 |---|---|---|---|---|---|---|---|
 | P0 | All | Before 1 | Shared experiment protocol (added) | Not set | Y | None | Common method. Change one thing per arm, deploy one runtime per arm, measure noise first, and run arms at risk of leakage blocked and unblocked. Three reference baselines, run once and reused: R-SG (current graph), R-WEB (search and fetch only, as in the POC), R-CHAT (Chat vector store, later). |
-| E1 | Coverage | 2 | Complement SG with another source of content (chat store / Content API) | Best bets | Y | Adding a lookup against other sources of government content (a) improves recall and (b) improves content quality. | Graph as a wayfinder, plus GOV.UK lookups. **Current scope: A1 only** (graph + R-WEB's GOV.UK search and allowlisted fetch). Later, depending on A1's results: A2 (Content API), A3 (wayfinder-only graph), A4 (Chat store). |
-| E2 | Coverage | 3 | Review inclusion/exclusion criteria for SG | Not set | Y | Including more pages in the service graph improves recall without harming precision. | Audit driving and having a baby (pages not in the graph vs in the graph but not reached), write one general inclusion rule without using step-by-steps, freeze it, and score it on the same two life events (an optimistic estimate). Arms B0 (current) and B1 (rule-built graph). |
-| E3 | Simplification | 1 | Remove edges from service graph | Low hanging fruit | Y | A flat service graph will generate plans of the same quality as the current service graph. | Test whether the 288 RELATED edges add value, with each life event's services and their order held constant. Arms D0, D1 (RELATED edges removed); D2 (fully flat) later, optional. Non-inferiority test. |
+| E1 | Coverage | 2 | Complement SG with another source of content (chat store / Content API) | Best bets | Y | Adding a lookup against other sources of government content improves recall, without bringing in wrong or irrelevant steps. *(Restated: content quality isn't measured.)* | Graph as a wayfinder, plus GOV.UK lookups. **Current scope: A1 only** (graph + R-WEB's GOV.UK search and allowlisted fetch). Later, depending on A1's results: A2 (Content API), A3 (wayfinder-only graph), A4 (Chat store). |
+| E2 | Coverage | 3 | Review inclusion/exclusion criteria for SG | Not set | Y | A general, written inclusion rule, applied the same way to every life event, improves recall without harming precision. | Audit driving and having a baby (pages not in the graph vs in the graph but not reached), write one general inclusion rule without using step-by-steps, freeze it, and score it on the same two life events (an optimistic estimate). Arms B0 (current) and B1 (rule-built graph). |
+| E3 | Simplification | 1 | Remove edges from service graph | Low hanging fruit | Y | Without its RELATED edges, with each life event listing its services directly, the graph produces plans of the same quality as the current graph. | Test whether the 288 RELATED edges add value, with each life event's services and their order held constant. Arms D0, D1 (RELATED edges removed); D2 (fully flat) later, optional. Non-inferiority test. |
 | E4 | Right for this person | 4 | Node schema and metadata review / definition | Best bets | Y | More structure will increase recall and precision. *(Restated: structured rules reduce wrong or impossible steps for unusual profiles.)* | Most eligibility is free text (127 of 244 nodes have rules). Step 0 diagnoses whether errors come from missing rules, the planner or missing facts; if missing rules matter, C1 translates the existing text into the existing rule types for driving and having a baby. Arms C0, C1; C1b (Blocked status) later. Schema tidy-up and hierarchy moved out. |
 | E5 | Coverage | 5 | Tasks represented in SG | Moonshots | Y | Representing tasks in nodes will increase recall, precision and content quality. | Add a task layer grouping services and guidance, clustered by an LLM and reviewed by IA. Arms T0, T1, T1-upper (from step-by-steps), T2 (nodes as tasks, if T1 works). |
-| E6 | Right for this person | 6 | Representing different actors in service graph | Moonshots | Y | Representing different actors in metadata will increase recall, precision and content quality. | Tag services with who does them, who they're for and who can act on their behalf. Arms R0, R1 (tags in graph results), R2 (+ actor on plan tasks). |
+| E6 | Right for this person | 6 | Representing different actors in service graph | Moonshots | Y | Representing different actors in metadata will increase recall, precision and content quality. *(Restated: recording who does each service, and for whom, reduces wrong steps for people whose role varies.)* | Tag services with who does them, who they're for and who can act on their behalf. Arms R0, R1 (tags in graph results), R2 (+ actor on plan tasks). |
 |  |  |  | Broader evaluation of SG | Best bets | Y | Running over more life events will provide a stronger signal of which experiments to run. | **Descoped.** All experiments use driving and having a baby only. |
 |  |  |  | Add search terms, vocab to make SG easier to search | Low hanging fruit | N | | Not yet defined. |
-|  |  |  | Efficiency: compare approaches on latency and cost | Low hanging fruit | N | | Not yet defined. |
+|  |  |  | Efficiency: compare approaches on latency and cost | Low hanging fruit | N | | **Partly covered.** Every arm reports tokens and response time, and the Coverage and Right for this person stacks hold them to a budget (decision 8). No separate experiment. |
 |  |  |  | Establish highest impact use cases to prioritise coverage | Low hanging fruit | N | | Not yet defined. |
 |  |  |  | Integrate SG with some version of Local Answers knowledge store | Not set | N | | Not yet defined. |
 |  |  |  | Establish a graph maintenance model | Not set | N | | Not yet defined. |
@@ -1564,10 +1613,10 @@ into two tables so it can be read without scrolling sideways.
 
 | ID | Stickies | What needs building | Open questions | Done when | Depends on and ratchet step |
 |---|---|---|---|---|---|
-| P0 | None | Graph variant and step-by-step blocking switches in the graph server; tool logging with full results; faithfulness judge (before step 2); per-arm Lambda (deploy script), gateway and runtime in `agentcore.json`; per-arm prompts; arm label and `compare.py`; R-WEB tools copied from the POC; R-CHAT tool once access is agreed. | Baseline repeats affordable; cost ceiling per experiment; R-CHAT access and snapshot pinning; R-WEB fetch method. | R-SG and R-WEB run twice on driving and having a baby; one arm deployable and removable; `compare.py` table produced; Chat access requested. | None (R-CHAT needs Chat store access) |
+| P0 | None | Tool-result capture in the planner and harness (before the A/A runs); graph variant and step-by-step blocking switches in the graph server; faithfulness judge (before step 2); per-arm Lambda (deploy script), gateway and runtime in `agentcore.json`; per-arm prompts; arm label and `compare.py`; R-WEB tools copied from the POC; R-CHAT tool once access is agreed. | Baseline repeats affordable; cost ceiling per experiment; R-CHAT access and snapshot pinning; R-WEB fetch method. | Tool results stored for every run; R-SG and R-WEB run twice on driving and having a baby; margins locked; one arm deployable and removable; `compare.py` table produced; Chat access requested. | None (R-CHAT needs Chat store access) |
 | E1 | Edges + allowlisted web search; Chat knowledge bases; no content in the graph; track sources by content_id; metadata from the Content API. | A1: `graph-plus-web` variant reusing the R-WEB tools; wider allowlist; arm Lambda, gateway, runtime and prompt; recall by source. | Rate limits; guard against over-inclusion; is the 6,000-character page cut enough? (Start with web access, browser, content IDs and leakage settled.) | A0 and A1 run (A1 blocked and unblocked); recall by source; decisions on adopting A1 and on the later arms. | P0, including the R-WEB tools; ratchet step 2, after E3 |
 | E2 | None | `coverage_audit.py`; frozen `e2_inclusion_rule.md`; `candidate_pages.py` (no step-by-step inputs); curated, sourced nodes behind a `rule-v1` variant; `content_id` and possibly a `guidance` type on `ServiceNode`; ported `verify:*` checks. | Guidance in scope; candidate source; curation effort; try on a new life event before rollout? | Audit published; rule frozen; B0 and B1 run; adopt or reject decided. | P0; ratchet step 3, after E1 |
-| E3 | Flat graph; edge weights from user data (dropped for now); just-edges graph (covered by E1 A3); weighted edges from public stats (dropped for now). | `no-related` variant (about 20 lines); a check that D0 and D1 journeys hold the same services and phases. | Margin vs noise floor; does the prompt lean on `enables` or `relatedServices`? | Journey check passes; D1 run; keep or drop decision on RELATED edges. | P0; ratchet step 1, first |
-| E4 | Node granularity (moved to E5); trigger events and time windows; node manifest and core metadata (moved to a schema tidy-up). | `error_gaps.py` (Step 0); `translate-criteria.ts` with quoted-source and profile checks; new user facts; "not yet" verdicts in `rules.ts`; `structured-rules` variant. | Gate threshold; do tool logs record facts passed; criteria that don't fit the rule types. | Gap table and go or no-go; if go, criteria translated and sourced, C0 and C1 reported. | P0; ratchet step 4, after E2; shares the quoted-source check with E6 |
+| E3 | Flat graph; edge weights from user data (dropped for now); just-edges graph (covered by E1 A3); weighted edges from public stats (dropped for now). | `no-related` variant (about 20 lines); a check that D0 and D1 journeys hold the same services and phases. | Are the proposed margins acceptable (decision 7)?; does the prompt lean on `enables` or `relatedServices`? | Journey check passes; D1 run; keep or drop decision on RELATED edges. | P0; ratchet step 1, first |
+| E4 | Node granularity (moved to E5); trigger events and time windows; node manifest and core metadata (moved to a schema tidy-up). | `error_gaps.py` (Step 0); `translate-criteria.ts` with quoted-source and profile checks; new user facts; "not yet" verdicts in `rules.ts`; `structured-rules` variant. | Gate threshold; criteria that don't fit the rule types. (Facts passed to `check_eligibility` settled: they're in the stored tool results.) | Gap table and go or no-go; if go, criteria translated and sourced, C0 and C1 reported. | P0; ratchet step 4, after E2; shares the quoted-source check with E6 |
 | E5 | IA support; task layer for selected life events; nodes as tasks. | `cluster-tasks.ts`; `Task` type and `tasks` variant; arm prompt; task-to-step matching rule; content-quality judge calibrated on about 20 plans. | IA support and timing; content quality definition; node granularity (from E4); matching rule. | IA-reviewed task lists; T0 and T1 run; go or no-go on T2. | P0; IA review time; ratchet step 5, after E4 |
 | E6 | Acting on someone else's behalf; multiple people in one plan. | `Actor` type and `node.actors` via `extract-metadata.ts`; `actors` variant; user role in `user-context.ts`; `Task.actor`, prompt and frontend; `role_swap.py` pairs and judge check. | Is having a baby alone enough?; plans covering more than one person. (Actor source settled.) | Actors agreed; having-a-baby services tagged; R0 to R2 run on role-swap pairs. | P0; ratchet step 6, after E5 |
