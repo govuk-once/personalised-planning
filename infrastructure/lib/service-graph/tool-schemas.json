@@ -1,0 +1,451 @@
+[
+  {
+    "name": "list_life_events",
+    "description": "List all 16 UK government life events supported by the journey planner.\n\nEach life event is a named entry point into the service graph. Call this first to ground the conversation in the available taxonomy, then identify which event(s) match the user's situation and call plan_journey.\n\nLife events can be combined — someone having a baby who also just lost their job should use [\"baby\", \"job-loss\"] together. The graph deduplicates shared services across events.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {},
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "plan_journey",
+    "description": "Compute a personalised government service list for one or more life events.\n\nReturns a flat ranked list of services ordered by:\n  1. Priority     — gateway services (phase 1) appear first; these must happen\n                    before later services are unlocked (e.g. registering a birth\n                    or death). Use the phase / phaseLabel fields to explain this.\n  2. Foundational — services that are prerequisites for others rank higher;\n                    a service depended upon by many others appears before one\n                    depended upon by few. Check requires[] to see dependencies.\n  3. Urgency      — services with a deadline appear before open-ended ones\n  4. Relevancy    — proactive services appear before passive ones\n\nEach service includes:\n  phase          — numeric phase (1 = gateway)\n  phaseLabel     — human-readable phase label\n  proactive      — true: volunteer this service from context clues\n  gated          — true: this service depends on another; check requires[] and\n                    only surface it once those prerequisite services are confirmed\n  universal      — true: virtually anyone qualifies; no screening needed\n  means_tested   — true: income / capital assessment required\n  eligibilitySummary — one-sentence plain-English eligibility description\n  deadline       — ISO date or plain-English string when time-sensitive; null otherwise\n  requires[]     — prerequisite service IDs (within this journey)\n  enables[]      — service IDs this service unlocks\n  nations[]      — present only for devolved services (absent = UK-wide)\n  triggeredBy[]  — life event IDs that caused this service to appear\n  sourcing       — { confirmed, notConfirmed }: how many factual fields are confirmed against an official page\n\nCall get_service for any service the user wants to\nexplore — it returns full detail omitted here: agentInteraction (application\nmethods, online form URL), financialData (benefit rates with the tax year they\napply to), contactInfo (helpline, opening hours, webchat), and per-field\nprovenance sources.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "life_event_ids": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One or more life event IDs from list_life_events (e.g. [\"baby\", \"moving\"] or [\"bereavement\"]). Multiple IDs are merged into a single ranked list, deduplicating shared services."
+        }
+      },
+      "required": ["life_event_ids"],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get_service",
+    "description": "Get full details about a specific government service, including its complete eligibility model and agent interaction capabilities.\n\nReturns:\n- Service description, deadline, GOV.UK URL, and type classification\n- Full eligibility: summary, criteria (typed factors), key questions to ask the user, auto-qualifiers (conditions that confirm eligibility immediately), common exclusions, and evidence required\n- Agent interaction: application methods, API availability, online form URLs, authentication requirements, what the agent can do step-by-step, and MissingBenefit.com calculator ID if available\n- Financial data (where applicable): structured rates with amounts, frequency and the tax year they apply to\n- Nations (where applicable): which UK nations the service covers\n- Contact info: helpline phone number (with textphone, Relay UK, Welsh, BSL), opening hours, webchat URL, office locator URL. Resolved from service-specific data or department default.\n- Graph position: prerequisite services, services this unlocks, and which life events trigger it\n- Provenance (controlled by the provenance parameter): which factual fields are confirmed against an official page. The default summary lists the fields that are not; provenance: \"full\" adds the source URL, verbatim quote and check date for every field\n\nUse this when the user asks for more detail about a service, or when you need to assess their eligibility for it. The keyQuestions tell you exactly what to ask. The autoQualifiers let you confirm eligibility without interrogating the user further. The agentInteraction.agentSteps tell you exactly what actions you can take on the user's behalf. The contactInfo tells you the exact helpline number and hours to share when the user needs to speak to someone. The provenance tells you which of these facts you can cite, and which you should present as unconfirmed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "service_id": {
+          "type": "string",
+          "description": "The service node ID (e.g. \"dwp-pip\", \"gro-register-birth\", \"hmcts-probate\"). These IDs appear in plan_journey results."
+        },
+        "provenance": {
+          "default": "summary",
+          "description": "How much sourcing to return. summary (default, ~70 tokens): counts by status and the list of fields not confirmed against an official page. full (~550 tokens): adds the source URL, verbatim quote and check date for every field; use it when you need to cite a source or the user asks where something comes from. none: service data only.",
+          "type": "string",
+          "enum": ["none", "summary", "full"]
+        }
+      },
+      "required": ["service_id"],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "check_eligibility",
+    "description": "Run structured eligibility rules against known user facts for every service in a journey.\n\nAccepts life event IDs and a user context object. Returns per-service verdicts:\n  eligible        — all rules pass; the user qualifies\n  not_eligible    — at least one rule definitively fails\n  needs_more_info — some rules cannot be evaluated; returns specific questions to ask next\n\nAlso flags deadline status per service: ok, overdue, or unknown_trigger_date.\n\nWhere a service has rule values (ages, income limits, day counts), ruleValues gives { confirmed, total }: how many of the thresholds behind the verdict are confirmed against an official page. If confirmed < total, present the verdict as provisional.\n\nDesigned for progressive disclosure:\n1. Call with whatever facts you know (even an empty object)\n2. Review the pendingQuestions for services marked needs_more_info\n3. Ask the user those questions naturally in conversation\n4. Call again with the updated user_context\n5. Repeat until all services have a definitive verdict\n\nServices without structured rules fall back to needs_more_info with the text-based keyQuestions.\n\nThe user_context.services_receiving and services_completed arrays let you express graph dependencies — e.g. if the user already receives Universal Credit, services that depend on it will pass their dependency checks.\n\nUse trigger_dates for deadline-sensitive services: { birth_date: \"2025-02-01\" } for birth registration, { death_date: \"2025-01-15\" } for death registration, { property_completion: \"2025-03-01\" } for SDLT, etc.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "life_event_ids": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One or more life event IDs (same as plan_journey)."
+        },
+        "user_context": {
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "number"
+            },
+            "nation": {
+              "type": "string",
+              "enum": ["england", "scotland", "wales", "northern-ireland"]
+            },
+            "is_uk_resident": {
+              "type": "boolean"
+            },
+            "citizenship": {
+              "type": "string"
+            },
+            "immigration_status": {
+              "type": "string"
+            },
+            "employment_status": {
+              "type": "string",
+              "enum": [
+                "employed",
+                "self-employed",
+                "unemployed",
+                "director",
+                "retired",
+                "student"
+              ]
+            },
+            "annual_income": {
+              "type": "number"
+            },
+            "weekly_income": {
+              "type": "number"
+            },
+            "weekly_earnings": {
+              "type": "number"
+            },
+            "savings": {
+              "type": "number"
+            },
+            "ni_qualifying_years": {
+              "type": "number"
+            },
+            "has_recent_ni_contributions": {
+              "type": "boolean"
+            },
+            "is_pregnant": {
+              "type": "boolean"
+            },
+            "has_children": {
+              "type": "boolean"
+            },
+            "youngest_child_age": {
+              "type": "number"
+            },
+            "number_of_children": {
+              "type": "number"
+            },
+            "is_single_parent": {
+              "type": "boolean"
+            },
+            "relationship_status": {
+              "type": "string",
+              "enum": [
+                "single",
+                "married",
+                "civil_partnership",
+                "cohabiting",
+                "separated",
+                "divorced",
+                "widowed"
+              ]
+            },
+            "has_disability": {
+              "type": "boolean"
+            },
+            "has_terminal_illness": {
+              "type": "boolean"
+            },
+            "has_long_term_health_condition": {
+              "type": "boolean"
+            },
+            "receives_pip": {
+              "type": "boolean"
+            },
+            "pip_daily_living_rate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["standard", "enhanced"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pip_mobility_rate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["standard", "enhanced"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "is_carer": {
+              "type": "boolean"
+            },
+            "caring_hours_per_week": {
+              "type": "number"
+            },
+            "cared_for_receives_qualifying_benefit": {
+              "type": "boolean"
+            },
+            "is_in_full_time_education": {
+              "type": "boolean"
+            },
+            "is_homeowner": {
+              "type": "boolean"
+            },
+            "is_first_time_buyer": {
+              "type": "boolean"
+            },
+            "property_value": {
+              "type": "number"
+            },
+            "estate_value": {
+              "type": "number"
+            },
+            "has_mortgage": {
+              "type": "boolean"
+            },
+            "has_experienced_bereavement": {
+              "type": "boolean"
+            },
+            "death_registered": {
+              "type": "boolean"
+            },
+            "estate_has_sole_assets": {
+              "type": "boolean"
+            },
+            "assets_held_jointly": {
+              "type": "boolean"
+            },
+            "services_receiving": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "services_completed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "trigger_dates": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "custom_facts": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": ["string", "number", "boolean"]
+              }
+            }
+          },
+          "description": "Facts known about the user. All fields optional — the tool identifies what is missing and returns the questions to ask next."
+        }
+      },
+      "required": ["life_event_ids", "user_context"],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  },
+  {
+    "name": "get_required_information",
+    "description": "Return the deduplicated union of everything a whole journey needs to know about the user, as a single upfront question checklist.\n\nPurpose-built for a conversational information-gathering agent: instead of interrogating the user service-by-service, call this once with the identified life event IDs to get every distinct question the journey requires, deduplicated across services.\n\nEach question item includes:\n  question  — the natural-language question to ask the user\n  field     — the stable UserContext field name to store the answer under (null\n              when the source service only has free-text keyQuestions). Answers\n              stored under these keys can be passed straight back to\n              plan_journey / check_eligibility as user_context.\n  factors   — eligibility factor categories the question relates to (age, income,\n              disability, caring, residency, …)\n  neededBy  — the service IDs that need this piece of information\n  answer    — the kind of answer the field takes, from the rules that read it\n              (only when field is set): { type: \"boolean\" }; { type: \"string\",\n              enum: [every allowed value] }; { type: \"string\", examples: [values\n              the rules name] }; { type: \"number\", thresholds: [values rules\n              compare it to] }; or { type: \"string\", format: \"date\" }. Use it to\n              offer quick replies, or a date picker for a date.\n\nPass known_facts with whatever the user has already told you (same shape as check_eligibility's user_context). Any item whose field is already answered is dropped (a value the rules can't read, such as \"yes\" for a yes/no fact, doesn't count), so the returned questions list is always exactly what is still OUTSTANDING. When the list is empty, you have everything the journey needs.\n\nServices without structured rules contribute their text keyQuestions (field: null); these are never auto-dropped, so use judgement to skip ones the conversation has already covered.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "life_event_ids": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "One or more life event IDs from list_life_events (same as plan_journey)."
+        },
+        "known_facts": {
+          "description": "Facts already gathered about the user. Items whose field is already answered here are dropped from the returned questions list.",
+          "type": "object",
+          "properties": {
+            "age": {
+              "type": "number"
+            },
+            "nation": {
+              "type": "string",
+              "enum": ["england", "scotland", "wales", "northern-ireland"]
+            },
+            "is_uk_resident": {
+              "type": "boolean"
+            },
+            "citizenship": {
+              "type": "string"
+            },
+            "immigration_status": {
+              "type": "string"
+            },
+            "employment_status": {
+              "type": "string",
+              "enum": [
+                "employed",
+                "self-employed",
+                "unemployed",
+                "director",
+                "retired",
+                "student"
+              ]
+            },
+            "annual_income": {
+              "type": "number"
+            },
+            "weekly_income": {
+              "type": "number"
+            },
+            "weekly_earnings": {
+              "type": "number"
+            },
+            "savings": {
+              "type": "number"
+            },
+            "ni_qualifying_years": {
+              "type": "number"
+            },
+            "has_recent_ni_contributions": {
+              "type": "boolean"
+            },
+            "is_pregnant": {
+              "type": "boolean"
+            },
+            "has_children": {
+              "type": "boolean"
+            },
+            "youngest_child_age": {
+              "type": "number"
+            },
+            "number_of_children": {
+              "type": "number"
+            },
+            "is_single_parent": {
+              "type": "boolean"
+            },
+            "relationship_status": {
+              "type": "string",
+              "enum": [
+                "single",
+                "married",
+                "civil_partnership",
+                "cohabiting",
+                "separated",
+                "divorced",
+                "widowed"
+              ]
+            },
+            "has_disability": {
+              "type": "boolean"
+            },
+            "has_terminal_illness": {
+              "type": "boolean"
+            },
+            "has_long_term_health_condition": {
+              "type": "boolean"
+            },
+            "receives_pip": {
+              "type": "boolean"
+            },
+            "pip_daily_living_rate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["standard", "enhanced"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "pip_mobility_rate": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "enum": ["standard", "enhanced"]
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "is_carer": {
+              "type": "boolean"
+            },
+            "caring_hours_per_week": {
+              "type": "number"
+            },
+            "cared_for_receives_qualifying_benefit": {
+              "type": "boolean"
+            },
+            "is_in_full_time_education": {
+              "type": "boolean"
+            },
+            "is_homeowner": {
+              "type": "boolean"
+            },
+            "is_first_time_buyer": {
+              "type": "boolean"
+            },
+            "property_value": {
+              "type": "number"
+            },
+            "estate_value": {
+              "type": "number"
+            },
+            "has_mortgage": {
+              "type": "boolean"
+            },
+            "has_experienced_bereavement": {
+              "type": "boolean"
+            },
+            "death_registered": {
+              "type": "boolean"
+            },
+            "estate_has_sole_assets": {
+              "type": "boolean"
+            },
+            "assets_held_jointly": {
+              "type": "boolean"
+            },
+            "services_receiving": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "services_completed": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "trigger_dates": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "custom_facts": {
+              "type": "object",
+              "propertyNames": {
+                "type": "string"
+              },
+              "additionalProperties": {
+                "type": ["string", "number", "boolean"]
+              }
+            }
+          }
+        }
+      },
+      "required": ["life_event_ids"],
+      "$schema": "http://json-schema.org/draft-07/schema#"
+    }
+  }
+]
