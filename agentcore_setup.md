@@ -1,5 +1,7 @@
 # AgentCore Project
 
+> **Note:** The service is deployed by `infrastructure/` (see `infrastructure/README.md`). This project deploys its own pair of agents, separate from the ones `infrastructure/` creates.
+
 This project was created with the [AgentCore CLI](https://github.com/aws/agentcore-cli).
 
 ## Project Structure
