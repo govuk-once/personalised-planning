@@ -28,20 +28,37 @@ What the code does now, and constrains the approach:
 - **The planner connects to the gateway without auth** (`streamable_http_client(GRAPH_MCP_URL)`
   with no headers), so arm gateways use `authorizerType: NONE`, like the live one.
 - **The prompt is fixed.** `planner_agent.py:39` reads `./system_prompt.md` at import.
+- **The planner throws its tool results away.** `PlannerAgentRunner.run` has a `return_trace`
+  option and an `_extract_tool_trace` helper (added in `bcecb2f`) that nothing calls.
+  `run_planner` returns only `plan`, `agent_help` and `timestamp`. The helper has gaps:
+  - it drops `toolUseId` and `status`;
+  - it skips results with no text;
+  - it would include the call to Strands' structured-output tool;
+  - it has no timings.
+
+  `PlannerObservabilityHooks` already gets an event before and after every tool call, and
+  token usage is read from `result.metrics`, but only for a log line.
+- **Every `user_context` key becomes a prompt line** (`_build_prompt`), so a control flag
+  can't live there. The backend builds its own planner payload (`backend/src/turns.ts`), so
+  it never sends a new top-level field.
 - **One generation feeds both scoring routes.** `metrics.harness generate` writes a
   `plan-generations` file; `metrics.harness score` gives Route 2 (relevance, consistency) and
   `run_app.py --from-plans` then `truth.py score` gives Route 1 (precision, recall, F1,
   blocked steps). `harness score` copies the generate config into results, minus the ARN.
+  `generate` rewrites one JSON plans file atomically after every profile, and `score`, the
+  dashboard and `run_app.py --from-plans` each load it whole.
 
 ## Goals / Non-Goals
 
 **Goals:**
 
-- Every arm differs from R-SG only by its variant, tool set or prompt; one image and one
-  Lambda bundle serve all arms.
+- Every arm differs from the champion it is compared with only by its variant, tool set or
+  prompt; one image and one Lambda bundle serve all arms.
 - Adding a new arm in a later experiment is: register a variant (or prompt), run the deploy
   script, add two entries to `agentcore.json`.
 - Comparison is reproducible from files on disk, with no planner calls.
+- Every stored run carries enough to score faithfulness, the budget and leakage later, with
+  no further planner calls. What's recorded is what the model actually received.
 
 **Non-Goals:**
 
@@ -50,6 +67,9 @@ What the code does now, and constrains the approach:
   `baseline` and `web-only` variants and the mechanism; experiments add theirs.
 - Moving the existing hand-made production gateway and Lambda into `agentcore.json`.
 - CI for deploying arms. Arms are deployed by hand by whoever runs the experiment.
+- The faithfulness metric itself, and any parsing of tool results into facts. That's a
+  separate change, which builds on the loader in decision 13.
+- Capturing the model's text between tool calls.
 
 ## Decisions
 
@@ -90,6 +110,9 @@ stderr, since stdout carries the MCP protocol.
 
 *Alternative:* parsing the result JSON in the handler — fragile, and tied to each tool's
 output shape.
+
+This log is for checking the server's behaviour. It isn't the source of the full results
+used for scoring, which come from the planner (decision 10).
 
 ### 4. Step-by-step blocking from one path list
 
@@ -170,13 +193,42 @@ second definition wins. Tidy that while touching it.
 
 ### 9. `compare.py` reads scored files, does no scoring
 
-`metrics/compare.py <experiment> --eval-set <set> --arms <dir>...` loads per-profile scores
-from each arm's Route 1 and Route 2 results and from the stored baselines, pairs by profile
-ID, and runs a paired bootstrap (10,000 resamples of profiles, fixed seed, recorded),
-weighted by profile weight and unweighted. Noise floor per measure = the 95th percentile of
-the absolute bootstrapped A/A difference between the two R-SG repeats; with more repeats, the
-largest pairwise value. Output is a Markdown table (printed and saved next to the arm's
-results) and a JSON file.
+`metrics/compare.py <experiment> --challenger <dir> --champion <dir>` takes the challenger
+and the current champion as stored arm runs. It loads per-profile scores from each arm's
+Route 1 and Route 2 results, its stored run statistics (decision 12), and the stored
+baselines. It pairs results by profile ID.
+
+- **Bootstrap.** A paired bootstrap with 10,000 resamples and a fixed seed, which is
+  recorded. Profiles are resampled **within each life event**, and the pooled statistic is
+  the unweighted mean of the life events' statistics, so the two life events count equally.
+  Each life event is also reported alone. Results are given weighted by profile weight and
+  unweighted. A `--single-event` option judges on one life event, with no pooling (E6).
+- **Noise floor.** For each measure, the 95th percentile of the absolute bootstrapped
+  difference between the champion's two runs (A/A). With more runs, the largest pairwise
+  value is used. It's computed pooled and for each life event, and recomputed for each new
+  champion.
+- **Smallest detectable effect.** From the A/A runs' bootstrap standard error, at 80% power
+  and the 95% level, shown next to each margin.
+- **Stack and margins.** `data/experiments/stacks.json` maps each experiment to its stack's
+  primary measure, guardrails, budget flag and life events. `data/experiments/margins.json`
+  holds the margins and a `locked_at` date. Locking writes its SHA-256 to
+  `margins.lock`. `compare.py` refuses to give a pass or fail without a matching lock, and
+  writes the hash into its output.
+- **Rules.**
+  - **Coverage and Right for this person:** superiority on the primary measure, pooled
+    (beyond the noise floor, with the interval excluding zero); the no-harm check on each
+    life event (not worse than the margin); non-inferiority on each guardrail, pooled (the
+    worst end of the 95% interval is within the margin); and the budget.
+  - **Simplification:** non-inferiority on F1 and relevance, pooled; the no-harm check on
+    each life event; non-inferiority on each guardrail.
+  - **Every pass** then runs the drift check: each guardrail is checked for non-inferiority
+    against R-SG.
+- **Budget.** Median tokens per plan, and 95th-percentile response time, compared with
+  R-SG's, using the limits in `stacks.json` (decision 8 in the experiments doc). Both come
+  from the stored run statistics.
+- **Output.** A Markdown table, printed and saved next to the challenger's results, and a
+  JSON file. The table has rows for the pooled result and for each life event, and columns
+  for the challenger, the champion, R-SG, R-WEB and R-CHAT. Every failed rule is named.
 
 Baseline layout:
 `data/experiments/baselines/<eval set>/<R-SG|R-WEB|R-CHAT>/<run-N>[-blocked]/` holding the
@@ -185,8 +237,89 @@ schema version, web cache run ID). `compare.py` refuses to pair an arm with a ba
 `model_id`, prompt hash for the shared prompt, or plan schema version differs.
 
 **Blocked versus unblocked.** Adoption is judged on the blocked run where one exists, because
-the unblocked run can be inflated by leakage; the unblocked run is reported alongside. This
-is an assumption the P0 doc does not state explicitly.
+the unblocked run can be inflated by leakage. The unblocked run is reported alongside it, as
+the experiments doc's "for every stack" rules require.
+
+**Champions are arms.** A merged winner is deployed as an arm with its own label, and its
+two runs are stored like a baseline, under `data/experiments/champions/<step>-<arm>/`.
+`compare.py` treats it the same way as the baselines.
+
+### 10. Tool results are captured in the planner, not the graph server
+
+The tool results come from the agent's own message history, inside the planner runtime.
+
+- **Alternative:** log full results in the graph server's `tool-log.ts`, then join them to
+  runs through trace IDs and CloudWatch.
+- **Why not:**
+  - It records what the server sent, not what the model received. These differ when the
+    gateway reshapes a result, or a call fails before it reaches the Lambda.
+  - It misses tools on other servers.
+  - A CloudWatch log event is capped at 256 KB, and the `plan_journey` result is large.
+  - Every run would need joining through log queries.
+- **The planner side** gets every tool from every MCP server, already joined to the plan.
+
+### 11. Opt in with a top-level payload flag
+
+`include_tool_results: true`, at the top level of the payload, checked with `is True`.
+
+- **Alternative: always return the results.** This would add tens of KB to every production
+  reply.
+- **Alternative: an environment variable on the runtime.** This would make the arm runtimes
+  differ from production.
+- **Alternative: a key in `user_context`.** It would leak into the prompt.
+
+The arm runtimes use the same image as production, and only the harness sends the flag.
+
+### 12. Content from message history, timings from hooks
+
+- **Content.** A new side-effect-free module, `agent/app/tool_results.py`, walks
+  `agent.messages` and pairs `toolUse` blocks with their `toolResult` blocks by
+  `toolUseId`, in call order. It skips the structured-output tool, using the name from the
+  spec Strands generates for `ResultPayload`.
+  - Text items are joined with `\n`, and JSON items are serialised.
+  - Image and document items become a `[<type> omitted]` placeholder.
+  - Nothing is truncated or parsed.
+- **Timings.** The existing hook records a start and end time for each `toolUseId`, and the
+  runner merges these in. A call with no timing gets `null`.
+- **Run statistics.** `run_stats` comes from `result.metrics` (input, output, total,
+  cache-read and cache-write tokens, cycles and duration), the tool calls per tool, and the
+  model ID.
+- **No-plan paths.** The structured-output-failure and no-structured-output paths also
+  return the trace and stats when asked. A crash still re-raises.
+- **Alternative: build the record in `AfterToolCallEvent`.** The hook's result can be
+  discarded on a retry, so it isn't guaranteed to be what the model saw.
+
+Each entry has the following shape:
+
+```json
+{"index": 0, "tool_use_id": "...", "tool_name": "plan_journey", "input": {...},
+ "status": "success", "result": "...", "result_chars": 118342, "duration_ms": 842}
+```
+
+### 13. The harness stores results in one file per generation, with a loader
+
+- **Layout.** For `-o .../plans.json`, each generation's results go to
+  `.../plans.tool-results/<session_id>.json`, which holds `{session_id, tool_results,
+  run_stats}`. The file is written to a temporary file and renamed, before the generation is
+  added to the plans file.
+- **The plan entry** gains:
+  - `tool_results_file`: relative to the plans file;
+  - `run_stats`;
+  - `tool_call_count`;
+  - `tool_result_chars`;
+  - `response_time_s`: the successful `call_api` only, with no retries or backoff.
+- **Version.** `_PLANS_VERSION` stays at 1, because every new field is additive.
+- **Old runtimes.** A reply without `tool_results`, from a runtime deployed before this
+  change, is saved, marked, counted in `config`, and warned about once per run.
+- **Loader.** `metrics/tool_results.py` provides `load_tool_results(plans_path, generation)`.
+  It returns `None` for generations with no results, and raises an error naming the path if
+  a recorded file is missing. Faithfulness, recall by source (E1) and E4's Step 0 use only
+  this loader.
+- **Alternative: store the results inline in the plans file.** A full run is about 168
+  generations × 100–250 KB, and the plans file is rewritten after every profile and loaded
+  whole by every reader.
+- **Alternative: one JSONL file per run.** It's harder to keep consistent across resumes and
+  retries.
 
 ## Risks / Trade-offs
 
@@ -207,15 +340,33 @@ is an assumption the P0 doc does not state explicitly.
   harness's existing concurrency limits.
 - [R-SG deployed as an arm is not quite production] → It uses the same image, model and
   Lambda bundle; the difference is only that it is pinned. That is the point.
+- [AgentCore's response size limit, which hasn't been checked against a large trace] → Task
+  5.10 measures the largest reply on a heavy having a baby profile against the documented
+  limit before the baselines run. If it's too close, compress the trace rather than drop
+  parts of it.
+- [Strands internals change on an upgrade, such as block keys or the structured-output
+  tool's name] → Unit tests on a recorded message list, including one that fails if a
+  `ResultPayload` call appears.
+- [Disk use: tens of MB per full run] → Kept in `data/` like the existing plans and results
+  files. The README notes the size.
+- [Runs made before tool-result capture can't be backfilled] → Capture lands and is
+  deployed before the baselines (Migration Plan, step 2).
+- [Margins locked too early, or changed later] → The margins are locked after the A/A runs
+  and before step 1, hashed, and checked by `compare.py`.
+- [Pooling hides harm to one life event] → The no-harm check on each life event, and each
+  life event reported on its own.
 
 ## Migration Plan
 
 1. Land graph server changes with defaults equal to today; redeploying the production Lambda
    with them must give identical tool output (checked by the baseline-equivalence test).
-2. Land planner `SYSTEM_PROMPT_PATH` with the default unchanged.
+2. Land the planner's `SYSTEM_PROMPT_PATH` and tool-result capture, with their defaults
+   unchanged, and land the harness's tool-result storage. Production replies are unchanged,
+   because only the harness sends the flag.
 3. Create the cache table and deploy `sg-exp-baseline` and `sg-exp-baseline-web`, then their
-   gateways and runtimes.
-4. Run baselines; store results.
+   gateways and runtimes. Check that both return tool results, and how big their replies are.
+4. Run the baselines, with tool results stored, and store the results.
+5. Lock the margins (decision 7 in the experiments doc) before the first challenger runs.
 
 Rollback: every change is behind a setting whose default is today's behaviour. Arms are
 removed with `agentcore remove` for the runtime and gateway, deleting the Lambda, then
@@ -228,3 +379,8 @@ runtimes are never edited.
   two and supports more without change.
 - Exact IAM for the arm Lambdas' role: reuse the hand-made role and add the cache table
   policy, or create a new one. Either fits the script.
+- Should `run_app.py`'s own flow also keep tool results? The experiments don't need it,
+  because they generate through the harness. `call_api` gains the option, so it can be
+  switched on later.
+- The margins and budget values themselves (experiments doc decisions 7 and 8). The design
+  only needs them to be in `margins.json` and `stacks.json` before step 1.
