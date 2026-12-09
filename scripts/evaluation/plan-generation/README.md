@@ -983,8 +983,9 @@ export AGENT_RUNTIME_ARN=arn:aws:bedrock-agentcore:<region>:<account>:runtime/<p
 Run with AWS credentials that allow `bedrock-agentcore:InvokeAgentRuntime` on
 that ARN (for example, get them with `gds-cli aws [PROFILE] -e` and copy them
 into your shell). The region is taken from the ARN.
-`agentcore status` shows the deployed runtime ARN. If the deployed endpoint is
-not `DEFAULT`, set `AGENT_ENDPOINT_NAME`, as the backend does.
+The stack's `PlannerRuntimeArn` output is the deployed runtime ARN. If the
+deployed endpoint is not `DEFAULT`, set `AGENT_ENDPOINT_NAME`, as the backend
+does.
 
 `run_app.py` calls no judge model. For LLM-based metrics (relevance,
 consistency), see the [metrics harness](#llm-based-metrics-metricsharnesspy).
@@ -1241,8 +1242,8 @@ unscored in `coverage.weight_scored`, so it shows the share of weight actually
 covered.
 
 Two env vars keep the models separate, with no fallback between them:
-`ANTHROPIC_MODEL` is the model the _hosted app_ uses to generate plans (set in
-`agentcore.json`; the harness never reads it), and `EVAL_ANTHROPIC_MODEL` is the judge model. The
+`ANTHROPIC_MODEL` is the model the _hosted app_ uses to generate plans (the
+`agentModel` setting in `infrastructure/`; the harness never reads it), and `EVAL_ANTHROPIC_MODEL` is the judge model. The
 harness exits if `EVAL_ANTHROPIC_MODEL` (or `--judge-model`) is not set.
 
 ## Run
