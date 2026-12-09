@@ -4,6 +4,7 @@ updates:
     directories:
       - "/frontend"
       - "/agentcore/cdk"
+      - "/infrastructure"
       - "/mcp-servers/service-graph"
     schedule:
       interval: weekly
@@ -64,7 +65,15 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: docker
-    directory: /
+    directory: /agent
+    schedule:
+      interval: weekly
+      time: "10:30"
+      timezone: "Europe/London"
+    cooldown:
+      default-days: 7
+  - package-ecosystem: docker-compose
+    directory: /infrastructure/local
     schedule:
       interval: weekly
       time: "10:30"
