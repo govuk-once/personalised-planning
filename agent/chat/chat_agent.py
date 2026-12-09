@@ -7,7 +7,7 @@ import boto3
 from botocore.config import Config as BotocoreConfig
 from dotenv import load_dotenv
 from mcp import StdioServerParameters, stdio_client
-from mcp.client.streamable_http import streamable_http_client
+from shared.gateway_auth import gateway_client
 from shared.invocation_log import session_label
 from shared.log_utils import StructuredLogger
 from shared.retry import BedrockRetryStrategy
@@ -147,7 +147,7 @@ def _build_mcp_client_service_graph() -> MCPClient:
     agents talk to the same service-graph MCP server.
     """
     if GRAPH_MCP_URL and GRAPH_MCP_URL.startswith("http"):
-        return MCPClient(lambda: streamable_http_client(GRAPH_MCP_URL))
+        return MCPClient(lambda: gateway_client(GRAPH_MCP_URL))
 
     return MCPClient(
         lambda: stdio_client(
