@@ -32,7 +32,7 @@
     "install-website": "pnpm install --dir ../frontend --frozen-lockfile",
     "typecheck": "tsc",
     "lint": "eslint bin lib handlers scripts local",
-    "lint:sh": "shellcheck scripts/*.sh scripts/local/*.sh website-build/*.sh image-build/*.sh",
+    "lint:sh": "shellcheck scripts/*.sh scripts/local/*.sh scripts/workflows/*.sh website-build/*.sh image-build/*.sh",
     "format": "prettier --write bin lib handlers scripts local",
     "format:check": "prettier --check bin lib handlers scripts local",
     "check": "npm run typecheck && npm run lint && npm run format:check",
