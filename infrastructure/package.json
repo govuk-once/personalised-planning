@@ -1,0 +1,43 @@
+{
+  "name": "personalised-planning-clone",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "The whole Personalised Planning service as two CloudFormation stacks, one per clone name",
+  "engines": {
+    "node": ">=24"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "2.277.0",
+    "constructs": "10.8.1"
+  },
+  "devDependencies": {
+    "@aws-sdk/client-codebuild": "3.1146.0",
+    "@aws-sdk/client-ecr": "3.1146.0",
+    "@eslint/js": "9.39.5",
+    "@modelcontextprotocol/sdk": "1.30.0",
+    "@types/node": "24.19.1",
+    "aws-cdk": "2.1145.0",
+    "concurrently": "10.0.5",
+    "esbuild": "0.25.12",
+    "eslint": "9.39.5",
+    "pnpm": "12.3.4",
+    "prettier": "3.9.9",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.71.1"
+  },
+  "scripts": {
+    "install-sources": "npm ci --prefix ../backend --no-audit --no-fund && pnpm install --dir ../mcp-servers/service-graph --frozen-lockfile",
+    "install-website": "pnpm install --dir ../frontend --frozen-lockfile",
+    "typecheck": "tsc",
+    "lint": "eslint bin lib handlers scripts local",
+    "lint:sh": "shellcheck scripts/*.sh scripts/local/*.sh website-build/*.sh image-build/*.sh",
+    "format": "prettier --write bin lib handlers scripts local",
+    "format:check": "prettier --check bin lib handlers scripts local",
+    "check": "npm run typecheck && npm run lint && npm run format:check",
+    "local:prepare": "tsx local/prepare.ts",
+    "local:gateway": "tsx local/gateway.ts",
+    "tool-schemas": "tsx scripts/src/write-tool-schemas.ts && prettier --write lib/service-graph/tool-schemas.json"
+  }
+}

@@ -67,6 +67,10 @@ docker-compose.override.yml
 # AWS
 .aws-sam/
 
+# CDK
+cdk.out*/
+cdk.context.json
+
 # UV
 .uv/
 
