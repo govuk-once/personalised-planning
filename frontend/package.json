@@ -12,7 +12,7 @@
     "@aws-sdk/client-lambda": "^3.1181.0",
     "@tailwindcss/postcss": "^4.3.5",
     "aws-rum-web": "3.2.1",
-    "next": "16.4.6",
+    "next": "16.5.1",
     "postcss": "^8.5.34",
     "react": "19.3.1",
     "react-dom": "19.3.1",
