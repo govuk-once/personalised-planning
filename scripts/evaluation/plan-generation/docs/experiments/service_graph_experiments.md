@@ -1,6 +1,6 @@
 # Service graph experiments
 
-**Status:** draft for review, 9 December 2026.
+**Status:** draft for review, 10 December 2026.
 **Source:** the priority (Y) items on the service graph Mural board.
 **Audience:** the Personalised Planning team.
 **Owner:** the data science function, which designs and runs the experiments.
@@ -43,6 +43,7 @@ Planning team decides whether each winner is adopted.
 | Date | Change |
 |---|---|
 | 8 December 2026 | First draft for review. |
+| 10 December 2026 | The graph is maintained upstream and copied here, so winners are proposed upstream rather than edited into the copy, and every run records the upstream graph version. |
 | 9 December 2026 | Tool results are now captured by the planner and stored by the harness with each plan, rather than logged by the graph server. Consistency fixes throughout. |
 
 ## TL;DR
@@ -278,7 +279,7 @@ flowchart LR
 - **Leakage after E1.** Once the champion can read GOV.UK, every later challenger runs blocked.
   Unblocked runs are only needed at the step that first brings in GOV.UK access.
 - **Things change outside the experiment.** Over months, the model, prompts, conversation
-  agent, plan format or evaluation set may change. Either freeze them for the length of the
+  agent, plan format, evaluation set or the upstream graph (a sync) may change. Either freeze them for the length of the
   programme, or, whenever one changes, rerun the champion (twice, for a fresh noise floor) and
   the reference baselines before the next challenger runs. A result is only comparable with
   the champion it ran against.
@@ -345,6 +346,7 @@ a priority have no definition yet; see the [summary tables](#summary-tables).
 | **Leakage** | The planner could read the step-by-step guide behind the answer key. | Arms that can read GOV.UK run blocked, and the blocked run is the one that counts. |
 | **Live GOV.UK drift** | Search results and pages change between runs. | Responses are cached per run, and R-WEB is run twice. |
 | **Order effects and outside changes** | A strict ratchet makes results depend on order and on everything staying fixed. | See [the ratchet](#how-winners-stack-a-strict-ratchet): record "redundant with the champion", and rerun the champion when anything outside the experiment changes. |
+| **Upstream graph changes** | The graph is copied from upstream in whole files. A sync during the programme could change the baseline, or drop our accessor so every arm serves the baseline. | Runs record the upstream commit and `compare.py` refuses to mix commits. A test fails if a sync removes the accessor. Freeze syncs, or rerun the champion and baselines after one. |
 | **Dependencies on other people** | IA review (E5), SME time (E6) and Chat store access (R-CHAT) could stall the sequence. | Raise these early (decisions 2, 6), and agree what happens if a step isn't ready on time. |
 | **Curation cost** | E2, E4 and E6 need sourced, checked data, which is slow to produce. | Each reports curation effort alongside its result, so the team can weigh the gain against the cost of maintaining it. |
 
@@ -392,6 +394,14 @@ Only **12 of the edges are REQUIRES**, meaning one service must come before anot
 **288 are RELATED**, a loose link. The planner discovers a life event's services by following
 both kinds of link from a few entry points. Only REQUIRES links affect order. So the edges
 mostly decide *which* services the planner sees, not *when*.
+
+### The graph is maintained upstream and copied here
+
+The graph's data and server code are maintained in another repo and copied into this one in
+whole files (the history shows full replacements of `graph-data.ts` and `graph-server.ts`), so
+local edits to those files are lost at the next sync. Experiments therefore keep their
+changes as variants in this repo, record which upstream commit each run used, and propose
+winners upstream (see P0).
 
 ### The graph covers about one in eight of the relevant pages
 
@@ -604,12 +614,22 @@ entry.
 
 - A new `src/graph-variants.ts` with `applyVariant(name, {NODES, EDGES, LIFE_EVENTS})`, which
   returns a transformed copy of the graph.
-  - `graph-engine.ts` and `graph-server.ts` currently import `graph-data.js` directly; switch
-    both to the variant output.
+  - `graph-engine.ts`, `graph-server.ts` and `rules.ts` currently import `graph-data.js`
+    directly; switch them to the variant output.
+  - Every edit to a file that a sync overwrites (the accessor, blocking, registering tools
+    by variant, and per-call logging) is proposed upstream as one pull request, so syncs
+    carry it. Experiment variants and the R-WEB tools stay in this repo.
   - The variant is chosen by a `GRAPH_VARIANT` environment variable, read at startup. It
-    defaults to `baseline`, and an unknown name stops startup.
+    defaults to `baseline`, and an unknown name stops startup. It takes an ordered list, so a
+    challenger's variant runs on top of the champion's adopted ones until those are in the
+    upstream graph.
 - A `GRAPH_BLOCK_STEP_BY_STEP` environment variable (true or false) for the blocked runs. All
   content tools respect it.
+- **Graph version.** A `UPSTREAM.json` next to the copied files records the upstream commit.
+  The server logs it at startup, every run records it, and `compare.py` refuses to compare
+  runs made on different commits. A test fails if a sync removes the accessor, so a sync
+  can't quietly turn every arm back into the baseline. The commit the current copy came from
+  isn't recorded, so the first step is to identify it, or sync afresh from a named commit.
 - Log every tool call through `src/tool-log.ts`, with the service IDs or URLs it returned, the
   variant, the blocking flag and the trace ID. This is for checking the server's behaviour.
   The full results used for scoring come from tool-result capture, above.
@@ -721,6 +741,8 @@ entry.
 - [ ] The noise floor is known for every measure.
 - [ ] The smallest detectable effect is known for every measure, and the margins have been
       checked against it and locked (decision 7).
+- [ ] Every run records the upstream graph commit, all baselines used the same one, and the
+      sync check passes.
 - [ ] Tool-result capture is deployed, and every A/A run has its tool results and run
       statistics stored with its plans.
 - [ ] Before step 2: the faithfulness judge is built, spot-checked by hand, and has scored the
@@ -750,9 +772,11 @@ entry.
 
 - Arms run as separate deployed runtimes, not a local planner.
 - Arms at risk of leakage run both blocked and unblocked.
-- We can edit `graph-data.ts` directly. Arms run as variants. A winning arm is merged into
-  `graph-data.ts` (or the planner's configuration), becomes the new champion, and is run once
-  more to measure its noise floor.
+- Upstream owns the graph, and we can propose changes there. We don't edit the copied
+  `graph-data.ts`. Arms run as variants in this repo. A winning arm becomes the new champion,
+  as an upstream commit plus its enabled variants, and is run once more to measure its noise
+  floor. Its data changes are proposed upstream, and once they're synced the variant is
+  retired.
 - Winners stack as a strict ratchet: one challenger at a time, in a fixed order.
 
 ---
@@ -1021,8 +1045,10 @@ rule works.
 
 **3. Curating the new nodes**
 
-- Add the candidates to `graph-data.ts` the upstream way. Follow the upstream CLAUDE.md steps
-  (node, entry nodes, type checks), with every field pointing at a source. Add a REQUIRES edge
+- Add the candidates the upstream way, but in a data file in this repo that the `rule-v1`
+  variant loads, not in the copied `graph-data.ts`. Follow the upstream CLAUDE.md steps (node,
+  entry nodes, type checks), with every field pointing at a source. If B1 is adopted, the same
+  nodes are proposed upstream as a pull request. Add a REQUIRES edge
   only where a source states the dependency; add no RELATED edges.
 - An LLM may draft each node with quoted sources. The `verify:*` checks then confirm it, and a
   person reviews it.
@@ -1060,7 +1086,8 @@ rule works.
 
 **Settled**
 
-- We can edit `graph-data.ts` directly. Arms run as variants, and winners are merged.
+- Upstream owns the graph. Arms run as variants in this repo, and a winner's nodes are
+  proposed upstream.
 - New nodes meet the upstream sourcing standard. Auto-generated minimal nodes aren't used.
 - Only B0 and B1 run. Hand-picked ceiling arms and a step-by-step arm were dropped, because
   they fit the answer key.
@@ -1417,7 +1444,8 @@ Also compared with R-WEB, and later R-CHAT (see P0). Baseline runs are reused.
 
 **Graph**
 
-- Add a `Task` type to `graph-data.ts`, and a `tasks` list on each life event.
+- Add a `Task` type and a `tasks` list on each life event, in this repo's variant data, with
+  the type proposed upstream if T1 is adopted.
 - A `tasks` variant in `graph-variants.ts`. Its `plan_journey` response groups services under
   tasks, with guidance pages as task-level links.
 - Optionally, a `get_task(id)` tool.
@@ -1532,8 +1560,8 @@ Also compared with R-WEB, and later R-CHAT (see P0). Baseline runs are reused.
 
 **Graph**
 
-- Add an `Actor` type and `node.actors` (`performer`, `subject`, `onBehalfOf[]`) to
-  `graph-data.ts`. Fill them in with `scripts/extract-metadata.ts`, reusing E4's quoted-source
+- Add an `Actor` type and `node.actors` (`performer`, `subject`, `onBehalfOf[]`) in this
+  repo's variant data, with the type proposed upstream if R1 is adopted. Fill them in with `scripts/extract-metadata.ts`, reusing E4's quoted-source
   check, and save the quoted source passage in `provenance.json`.
 - An `actors` variant in `graph-variants.ts`. R0 removes the tags; R1 and R2 include them in
   `plan_journey` results.

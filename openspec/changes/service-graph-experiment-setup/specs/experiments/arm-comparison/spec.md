@@ -12,12 +12,13 @@ challenger is judged against the current champion by the agreed rules for its st
 `metrics.harness generate` SHALL accept an `--arm` label. It SHALL record the label in the
 plans file config, together with the arm's:
 
-- graph variant;
+- graph variant (the ordered list given in `GRAPH_VARIANT`);
 - blocking flag;
 - prompt path;
 - web cache run ID (for web arms);
 - planner image digest;
-- model ID.
+- model ID;
+- the upstream graph commit, from `UPSTREAM.json` as recorded for the arm.
 
 Scores produced from that plans file, by either scoring route, SHALL carry the same fields.
 
@@ -56,6 +57,14 @@ for each experiment.
 #### Scenario: Stale baseline
 - **WHEN** a stored baseline's model ID, prompt or plan format differs from the arm's
 - **THEN** the comparison tool refuses to compare, and names the field that differs
+
+#### Scenario: Different graph versions
+- **WHEN** a challenger and the champion were run on different upstream graph commits
+- **THEN** the comparison tool refuses to compare, and names both commits
+
+#### Scenario: Graph version unknown
+- **WHEN** a run's upstream graph commit is `unknown`
+- **THEN** the comparison tool refuses to use it, and says the graph version wasn't recorded
 
 ### Requirement: Challengers are compared with the current champion
 The comparison tool SHALL take the current champion as an input: a labelled arm with stored

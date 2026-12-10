@@ -33,6 +33,18 @@ it can never be scored for faithfulness, so it would have to be run again.
   Every module that reads `NODES`, `EDGES` or `LIFE_EVENTS` uses the variant's output, not
   `graph-data.ts` directly. A `GRAPH_BLOCK_STEP_BY_STEP` setting makes every content tool
   refuse step-by-step content, for leakage-blocked runs.
+- **Graph source and version.** The graph is maintained in an upstream repo and copied into
+  this one in whole files (commits `cc9f9dc` and `c1f981f`). Upstream stays the owner of the
+  graph. This change:
+  - proposes upstream, as one pull request, every edit it makes to files a sync overwrites
+    (the graph accessor and variant registry, blocking, registering tools by variant, and
+    per-call logging), so that syncs carry them;
+  - records the copied upstream commit in `UPSTREAM.json`, and makes every run record it;
+  - keeps experiment-specific variants (such as E3's `no-related`) and the R-WEB tools in
+    this repo. `GRAPH_VARIANT` takes an ordered list, so a challenger can run on top of the
+    champion's adopted variants until their data is merged upstream and synced;
+  - checks after each sync that no graph consumer bypasses the accessor, so a sync can't
+    silently turn every arm back into the baseline.
 - **Tool-call logging in the graph server.** Every tool call records the tool, its arguments,
   the service IDs or URLs it returned, the variant, the blocked flag and the trace ID. This
   extends the existing `src/tool-log.ts` and `lambda-handler.ts` logging, which today records
@@ -122,8 +134,13 @@ None. There are no existing specs in `openspec/specs/`.
 
 ## Impact
 
+- **Upstream graph repo:** a pull request with every edit this change makes to files a sync
+  overwrites, and possibly one for the bereavement rule from `617b58f`. This change doesn't
+  depend on them merging, but a sync before they merge would overwrite the local edits, and
+  the sync check would then fail.
 - **Graph server** (`mcp-servers/service-graph/src`):
-  - new `graph-variants.ts` and `web-tools.ts`, and a step-by-step paths data file;
+  - new `UPSTREAM.json`, `graph-variants.ts` and `web-tools.ts`, and a step-by-step paths
+    data file;
   - `graph-engine.ts`, `graph-server.ts` and `rules.ts` switch from `graph-data.js` to the
     variant's output;
   - `tool-log.ts` and `lambda-handler.ts` log more fields;
@@ -140,6 +157,8 @@ None. There are no existing specs in `openspec/specs/`.
 
   Each deployed arm costs money while it exists.
 - **Evaluation** (`scripts/evaluation/plan-generation`):
+  - runs and baselines record the upstream graph commit, and `compare.py` refuses to pair
+    runs made on different ones;
   - `run_app.call_api` can send the flag;
   - changes to `metrics/agent_calls.py` and `metrics/harness.py`;
   - new `metrics/tool_results.py` and `metrics/compare.py`;
