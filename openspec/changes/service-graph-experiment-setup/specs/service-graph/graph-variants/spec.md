@@ -21,6 +21,21 @@ the graph exactly as defined in the graph data.
 - **WHEN** the server starts with `GRAPH_VARIANT` set to a registered variant name
 - **THEN** every tool that reads services, links or life events uses that variant's graph
 
+### Requirement: Variants can be combined in order
+`GRAPH_VARIANT` SHALL accept a comma-separated list of registered variant names. The server
+SHALL apply them in the order given, each to the output of the one before, and the tool set
+SHALL be the union of the tools the listed variants register. This lets a challenger run on
+top of a champion whose adopted variants aren't yet in the upstream graph.
+
+#### Scenario: Champion plus challenger
+- **WHEN** the server starts with `GRAPH_VARIANT=no-related,graph-plus-web`
+- **THEN** the graph has the RELATED edges removed, and both the graph tools and the web tools
+  are registered
+
+#### Scenario: One unknown name in a list
+- **WHEN** the server starts with `GRAPH_VARIANT=no-related,nope`
+- **THEN** startup fails with an error naming `nope`
+
 ### Requirement: Unknown variant stops startup
 The graph server SHALL refuse to start when `GRAPH_VARIANT` names a variant that is not
 registered, and SHALL report the unknown name and the registered names.
@@ -44,6 +59,20 @@ the same selected variant, so no tool mixes the variant with the original graph.
 #### Scenario: Eligibility on a variant
 - **WHEN** a variant changes a service's eligibility rules and `check_eligibility` is called
 - **THEN** the result reflects the variant's rules, not the original ones
+
+### Requirement: Graph version reported at startup
+The graph server SHALL record the upstream commit the graph was copied from, as stated in
+`UPSTREAM.json`, and the active variant and blocking flag, in its first log entry at startup.
+If `UPSTREAM.json` is missing, the commit SHALL be recorded as `unknown`.
+
+#### Scenario: Version recorded
+- **WHEN** the server starts with `GRAPH_VARIANT=baseline` and an `UPSTREAM.json` naming
+  commit `abc1234`
+- **THEN** the first log entry names `abc1234`, `baseline` and the blocking flag
+
+#### Scenario: No version file
+- **WHEN** the server starts and `UPSTREAM.json` is missing
+- **THEN** it starts normally, and the first log entry records the commit as `unknown`
 
 ### Requirement: Step-by-step blocking
 When `GRAPH_BLOCK_STEP_BY_STEP` is `true`, every content tool SHALL withhold GOV.UK

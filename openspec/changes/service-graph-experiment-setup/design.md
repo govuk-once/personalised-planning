@@ -77,12 +77,17 @@ What the code does now, and constrains the approach:
 
 `graph-variants.ts` exports a registry `{ name → (graph) => graph }` and a `getGraph()` that,
 on first call, reads `GRAPH_VARIANT` and `GRAPH_BLOCK_STEP_BY_STEP`, validates them, deep-copies
-the source graph (`structuredClone`) and applies the variant. `graph-engine.ts`, `rules.ts`
+the source graph (`structuredClone`) and applies the variants. `GRAPH_VARIANT` is an ordered,
+comma-separated list, applied left to right, so a champion's adopted variants and a
+challenger's run together (decision 14). `graph-engine.ts`, `rules.ts`
 and `graph-server.ts` call `getGraph()` instead of importing `graph-data.js`.
 `graph-engine.ts` moves its adjacency build into a function memoised on first use.
 
 Validation also runs eagerly at server startup, so a bad name fails before the server accepts
 a connection rather than on the first tool call.
+
+`getGraph()` is meant to be contributed upstream, so syncs carry it (decision 14). The
+experiment variants themselves stay in this repo.
 
 *Alternatives:* a build-time variant (one bundle per arm) — rejected, it breaks "one bundle,
 many arms" and makes arms differ by more than one thing. Passing the graph as a parameter
@@ -321,6 +326,61 @@ Each entry has the following shape:
 - **Alternative: one JSONL file per run.** It's harder to keep consistent across resumes and
   retries.
 
+### 14. Upstream owns the graph; this repo adds variants and records the version
+
+The graph is maintained in an upstream repo and copied in as whole files: `cc9f9dc` and
+`c1f981f` each replaced `graph-data.ts` and `graph-server.ts`, and `617b58f` then edited
+`graph-data.ts` here, which the next sync would drop. Changes to the copy would be lost the
+same way. So:
+
+- **Edits to upstream files go upstream.** Several parts of this change edit files that a
+  sync overwrites (at least `graph-server.ts`, and possibly `graph-engine.ts`, `rules.ts` and
+  `lambda-handler.ts`; task 1.2 settles which):
+  - the switch to the accessor (`getGraph()`) and the variant registry (decision 1);
+  - blocking in the graph tools (decision 4);
+  - registering tools by variant, so the web tools can be added (decision 5);
+  - the per-call `logToolCall` calls (decision 3);
+  - the startup version line.
+
+  Together these are proposed upstream as one pull request, and until it merges they're a
+  local patch. Files only this repo has (`web-tools.ts`, the experiment variants,
+  `UPSTREAM.json`) stay here.
+- **Experiment variants stay here.** `no-related`, `rule-v1`, `structured-rules`, `tasks`,
+  `actors` and similar live in `src/experiments/` and register with the registry. They don't
+  need upstream to accept them to run.
+- **Winners go upstream as data.** When a challenger wins, its data (E2's nodes, E4's rules,
+  E5's tasks, E6's actors) is proposed upstream as a pull request. Until upstream merges and
+  we sync, the champion is *an upstream commit plus an ordered list of variants*, and each
+  challenger's variant is appended to that list. After the sync, the variant is dropped from
+  the list, and a snapshot test checks that the synced champion gives the same tool output as
+  before. If syncs are frozen for the programme, adopted variants stay in the list until it
+  ends. We never edit `graph-data.ts` in this repo.
+- **`UPSTREAM.json`** sits next to the copied files and holds `repo`, `commit`, `synced_at`,
+  the list of files copied, and a hash of the graph data file. Every sync rewrites it. It's
+  imported as JSON, so esbuild bundles it into `graph-server.mjs` and the Lambda's child
+  process has it without any environment variable. The server logs it at startup. The harness stores
+  it in `config.arm`, and `meta.json` stores it with each baseline and champion.
+- **A sync check.** After every sync, the graph server's full test suite runs, plus an
+  import test that fails if any graph consumer reads the graph data directly rather than
+  through the accessor. The suite already covers the local patch: the variant, blocking,
+  tool-registration and logging tests (tasks 1.6, 1.8, 2.2 and 3.6) fail if a sync drops it.
+  A last test fails if the graph data file's hash differs from the one in `UPSTREAM.json`,
+  which catches an edit or sync that didn't update it. Without these, a sync that dropped the
+  local patch would make every arm serve the baseline, and nothing would fail.
+- **A sync is a change outside the experiment.** It follows the experiments doc's rule:
+  freeze syncs for the length of the programme, or rerun the champion (twice) and the
+  baselines before the next challenger.
+- **Start from a known commit.** The commit the current copy came from isn't recorded. If
+  task 1.2 can't identify it, the first step is a fresh sync from a named upstream commit,
+  before the snapshot test is taken. That gives every baseline a real commit, not `unknown`.
+- **The bereavement rule** added in `617b58f` is the one known local edit to the data. It's
+  proposed upstream before that first sync, so the sync doesn't drop it.
+
+*Alternative:* keep every change local and apply overlays on top of the copy. It avoids
+depending on upstream, but it leaves two diverging versions of the graph, and every winner
+would need maintaining here forever. We can contribute upstream, so this is only the fallback
+if a pull request is refused.
+
 ## Risks / Trade-offs
 
 - [Arm settings don't reach the child process, so every arm serves the baseline] → Decision 2,
@@ -347,6 +407,11 @@ Each entry has the following shape:
 - [Strands internals change on an upgrade, such as block keys or the structured-output
   tool's name] → Unit tests on a recorded message list, including one that fails if a
   `ResultPayload` call appears.
+- [A sync overwrites the local hook, so every arm serves the baseline] → The sync check
+  (decision 14), the startup log line, and `compare.py` refusing to pair runs made on
+  different upstream commits.
+- [Upstream is slow to merge the hook, or refuses it] → Carry it as a local patch with the
+  sync check. If it's refused, fall back to applying variants on top of the copy.
 - [Disk use: tens of MB per full run] → Kept in `data/` like the existing plans and results
   files. The README notes the size.
 - [Runs made before tool-result capture can't be backfilled] → Capture lands and is
@@ -379,6 +444,9 @@ runtimes are never edited.
   two and supports more without change.
 - Exact IAM for the arm Lambdas' role: reuse the hand-made role and add the cache table
   policy, or create a new one. Either fits the script.
+- Which files does a sync overwrite? The commits show `graph-data.ts`, `graph-server.ts` and
+  once `lambda-handler.ts`, but there's no record of the rule. Task 1.2 lists them, and they
+  go in `UPSTREAM.json`.
 - Should `run_app.py`'s own flow also keep tool results? The experiments don't need it,
   because they generate through the harness. `call_api` gains the option, so it can be
   switched on later.
