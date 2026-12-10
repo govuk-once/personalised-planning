@@ -16,7 +16,7 @@
     "typescript": "~7.0.2"
   },
   "dependencies": {
-    "@aws/agentcore-cdk": "1.4.0",
+    "@aws/agentcore-cdk": "1.6.0",
     "aws-cdk-lib": "~2.278.0",
     "constructs": "~10.7.0"
   }
