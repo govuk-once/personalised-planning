@@ -22,8 +22,8 @@ importers:
         version: 4.6.7
     devDependencies:
       '@types/aws-lambda':
-        specifier: ^8.10.164
-        version: 8.10.164
+        specifier: ^8.10.165
+        version: 8.10.165
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
@@ -369,8 +369,8 @@ packages:
   '@stablelib/base64@1.0.1':
     resolution: {integrity: sha512-1bnPQqSxSuc3Ii6MhBysoWCg58j97aUjuCSZrGSmDxNqtytIi0k8utUenAwTZN4V5mXXYGsVUI9zeBqy+jBOSQ==}
 
-  '@types/aws-lambda@8.10.164':
-    resolution: {integrity: sha512-XOnrazWcOd6yWPnR7DxqCBPPYciDjHq+NN8LPwwqBCJNXLyPJgKo47fZpJ113+oyAn9Zti0Cf6H4k6yPcE3WFg==}
+  '@types/aws-lambda@8.10.165':
+    resolution: {integrity: sha512-zV/gCSRMFsLEmU/IjbDSP62ASJYKQx2CGR1nuwUFJapA3kDYdB1xQ9JUkUDo+N0Mx9j69qTJK6i41ZpGvILvQQ==}
 
   '@types/node@26.6.11':
     resolution: {integrity: sha512-uUyQ2XLEz+EXh34lmS3GhKrkqn/8FU7KUiKRpk347At2bmnMVWss45yz8b4FG/tUtmV1tV/+TVkITItPROyeeQ==}
@@ -1339,7 +1339,7 @@ snapshots:
 
   '@stablelib/base64@1.0.1': {}
 
-  '@types/aws-lambda@8.10.164': {}
+  '@types/aws-lambda@8.10.165': {}
 
   '@types/node@26.6.11':
     dependencies:
