@@ -273,7 +273,7 @@ profiles, take the mean of their scores, and a weighted mean when profiles have
 weights (section 9).
 
 The planner's model and the judge's model are set separately, with no fallback
-between them: `ANTHROPIC_MODEL` for the planner (set in `agentcore.json`) and
+between them: `ANTHROPIC_MODEL` for the planner (the `agentModel` setting in `infrastructure/`) and
 `EVAL_ANTHROPIC_MODEL` for the judge. The harness refuses to score if the judge
 model isn't set, so the choice of judge is always deliberate.
 

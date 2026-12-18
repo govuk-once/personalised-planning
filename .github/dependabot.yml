@@ -3,7 +3,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - "/frontend"
-      - "/agentcore/cdk"
       - "/infrastructure"
       - "/mcp-servers/service-graph"
     schedule:
