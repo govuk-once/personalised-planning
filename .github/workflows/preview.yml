@@ -1,0 +1,38 @@
+name: Preview
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, synchronize, reopened, closed]
+
+permissions: {}
+
+jobs:
+  preview:
+    name: Preview
+    # When a deploy- label changes, or a pull request with one changes. preview.sh decides the rest.
+    if: >-
+      vars.PREVIEW_DEPLOYS == 'on'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && (startsWith(github.event.label.name, 'deploy-')
+        || contains(join(github.event.pull_request.labels.*.name), 'deploy-'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      id-token: write
+      contents: read
+    concurrency:
+      group: preview-${{ github.event.pull_request.head.ref }}
+      cancel-in-progress: false
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/infrastructure
+        with:
+          role-to-assume: ${{ secrets.DEV_DEPLOYMENT_ROLE }}
+
+      - name: Deploy or delete
+        run: infrastructure/scripts/workflows/preview.sh
