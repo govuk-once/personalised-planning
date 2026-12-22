@@ -354,16 +354,37 @@ loss, the devolved nations or adoption. Pinning limits sampling to a chosen
 scope without changing the model:
 
 ```bash
-python plans.py profiles ../../../data/having_a_baby_subgraph_pruned.json \
+python plans.py profiles data/subgraphs/having_a_baby_subgraph.json \
     --model data/examples_baby/baby_model_v2.json \
     --pins data/examples_baby/baby_common_path_pins.json \
-    --profiles data/profiles/baby_common_path.json \
-    --review data/review/baby_common_path.json
+    --profiles data/profiles/baby_common_path_v2.json \
+    --review data/review/baby_common_path_v2.json
 ```
 
 The model and pins file are committed examples; `data/examples_baby/baby_model_v2_notes.md`
 says how the model was made. The subgraph is not committed: build it with
-`src/utils/build_subgraph.py` and prune it as described in that notes file.
+`src/utils/build_subgraph.py`. Sampling doesn't need the pruned subgraph the
+notes describe. `profiles` only checks that every page the model cites is in
+the subgraph, and the unpruned one has them all. Re-running `plans.py model`
+does need the pruned one.
+
+This gives 960 profiles. The having-a-baby evaluation set is built from them
+like this:
+
+```bash
+python situations.py data/profiles/baby_common_path_v2.json \
+    data/examples_baby/baby_situations_v2.json
+python weights.py data/profiles/baby_common_path_v2.json \
+    data/examples_baby/baby_weights_v2.json -o data/profiles/baby_common_path_v2_w.json
+python truth.py build data/profiles/baby_common_path_v2_w.json \
+    data/examples_baby/baby_model_v2.json data/examples_baby/baby_v2_mapping.json \
+    > data/ground_truth/baby_truth_v2_common_path.json
+```
+
+Run `situations.py` before `weights.py`, so the weighted file has the
+situations. The evaluation uses the 38 heaviest profiles, about 54% of the
+weight. Pass `--min-weight 0.0075` to `metrics.harness generate` to select
+them: the default of 0.005 keeps 49.
 
 The pins file maps question ids to the answers allowed for them. Keys starting
 with `_` are notes:
@@ -1033,9 +1054,10 @@ can be re-scored with `--from-raw` in seconds, at no cost. In the saved file,
 each task's trace records the steps it matched (`steps`, a list) and how they
 were decided (`how`: `url`, `terms`, `fallback` or `unmatched`).
 
-**A long run can be split.** `run_app.py` writes its outputs only when it
-finishes, and each call can take a few minutes, so a long run may outlast your
-credentials. Split the profiles file into parts, run each part with its own
+**A long run can be split.** To generate plans with live calls, use
+`metrics.harness generate` (Part 4): it saves after every profile and continues
+with `--resume`. `run_app.py` writes its outputs only when it finishes, and each
+call can take a few minutes, so a long run may outlast your credentials. Split the profiles file into parts, run each part with its own
 `--raw`, `--results-out` and output files, and score the merged plans with
 `truth.py score`. Running parts in parallel is faster but can slow every call
 past the 5-minute timeout; one part at a time is more reliable.
@@ -1159,7 +1181,8 @@ The harness runs in two steps, so the slow part happens once:
    `metrics/structure_consistency_prompt.md` or `metrics/fact_consistency_prompt.md`.
 
 The plans file records the generation settings (`G`, the runtime ARN, the
-profiles file), every requested profile, the plans with the situation and
+profiles file, and the experiment arm as `config.arm` if `--arm` was used), every
+requested profile, the plans with the situation and
 context each was generated from (including `today`, so a rescore judges against
 the same date), and any profiles that failed. `generate` saves it after every profile, so an
 interrupted run keeps the profiles already done. Each `results.json` records which
@@ -1226,7 +1249,8 @@ Consistency scores from before this change (`holistic`, `order_agreement`,
 **Retries and coverage.** A failed plan generation is retried up to
 `--max-attempts` times (default 3), waiting 5s, then 10s, and so on up to 60s.
 Only transient failures are retried: throttling, server errors, timeouts,
-connection errors and empty or malformed replies. Permanent errors (access
+connection errors and empty or malformed replies. A timeout is
+`--timeout` seconds (default 900) with no reply. Permanent errors (access
 denied, bad request, missing or expired credentials) fail at once. The plans file
 is always written, and `generate` exits 1 if any profile was skipped or short, so a
 script can tell. `score` carries this into a `coverage` block in `results.json`
@@ -1275,6 +1299,10 @@ python -m metrics.harness score data/plans.json --profile P001 P013 --weights da
 # Generate against an explicit runtime
 python -m metrics.harness generate data/profiles/driving_profiles_v5.json -G 3 -o data/plans.json \
     --agent-runtime-arn arn:aws:bedrock-agentcore:<region>:<account>:runtime/<planner-id>
+
+# Generate for an experiment arm: its runtime and settings come from data/experiments/arms.json
+python -m metrics.harness generate data/profiles/driving_profiles_v5_w2.json -G 3 \
+    --arm r-web -o data/experiments/r-web/plans.json
 ```
 
 `generate` needs `AGENT_RUNTIME_ARN` (or `--agent-runtime-arn`) and credentials
@@ -1290,8 +1318,11 @@ credentials with `gds-cli aws [PROFILE] -e` and copy them into your shell.
 |---|---|---|
 | `--profile` | — | Generate for these profile ids only (one or more; put it after the positional arguments) |
 | `-G` | 3 | Plan generations per profile |
-| `--agent-runtime-arn` | `$AGENT_RUNTIME_ARN` (required) | Hosted planner runtime used to generate plans |
+| `--agent-runtime-arn` | `$AGENT_RUNTIME_ARN` (required unless `--arm`) | Hosted planner runtime used to generate plans |
+| `--arm` | — | Label the plans with an experiment arm from the arms file, and use its runtime (see below) |
+| `--arms-file` | `data/experiments/arms.json` | Where `--arm` looks the arm up |
 | `--max-attempts` | 3 | Tries per plan generation, including the first |
+| `--timeout` | 900 | Seconds to wait for each plan before the attempt fails, recorded as `config.timeout_s`. AgentCore allows 15 minutes; R-WEB takes about 5 on a heavy having-a-baby profile, so a shorter wait drops its slowest runs. `--resume` warns if the file was started with a different wait |
 | `--min-weight` | 0.005 | Skip profiles whose `weight` (from `weights.py`) is below this, which is 0.00 at 2 d.p.; profiles with no weight are never skipped; `0` keeps all |
 | `-o`, `--plans-out` | `plans.json` | Where to write the plans file |
 | `--resume` | off | Continue `--plans-out` if it exists instead of overwriting it (see below) |
@@ -1306,25 +1337,44 @@ the same command again with `--resume` and it carries on:
   it still pair with it on the dashboard; each resume is recorded in
   `config.resumed_at`.
 
-The file must have been made with the same `-G` and profiles file; otherwise
-`--resume` stops with an error rather than mixing two runs. If the file does not
+The file must have been made with the same `-G`, profiles file and arm (the
+same label and settings, or no arm); otherwise `--resume` stops with an error
+rather than mixing two runs. If the file does not
 exist yet, `--resume` starts it. Without `--resume`, an existing plans file is
 overwritten, with a warning. `--profile` and `--min-weight` can change between
 resumes, for example to add profiles to a file.
 
+**Experiment arms: `--arm`.** For the service graph experiments, each arm is a
+deployed planner runtime with its own graph variant, prompt or tools. The arms
+file, `data/experiments/arms.json`, is written by hand after an arm is deployed,
+with one entry per arm label:
+
+```json
+{
+  "r-web": {
+    "runtime_arn": "arn:aws:bedrock-agentcore:eu-west-2:<account>:runtime/<planner-id>",
+    "variant": ["web-only"],
+    "blocked": false,
+    "prompt_path": "prompts/baseline-web.md",
+    "image_digest": "sha256:…",
+    "model_id": "eu.anthropic.claude-…",
+    "graph_version": "sha256:…",
+    "web_cache_run_id": "r-web-2026-12-10"
+  }
+}
+```
+
+Every field but `web_cache_run_id` (web arms only) is required. `graph_version`
+is the `graph_version` the arm's graph server logs at startup. `--arm r-web` uses
+the arm's `runtime_arn`, so `--agent-runtime-arn` is not needed; giving both with
+different ARNs is an error. The plans file records the label and settings, without
+the ARN, as `config.arm`, and both results files copy it: `score`'s `results.json`
+and `run_app.py --from-plans --results-out`. `generate` stops with an error naming
+the problem if the arms file is missing or invalid, the arm is not in it, or a
+field is missing. Plans made without `--arm` have no `config.arm`, as before.
+
 `score` flags:
 
-<<<<<<< HEAD
-| Flag             | Default                                          | Purpose                                                                                                                                                                                                                                                                                                                                                                             |
-| ---------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--profile`      | —                                                | Score these profile ids only (one or more; put it after `plans`)                                                                                                                                                                                                                                                                                                                    |
-| `-N`             | 1                                                | Judge repeats per metric per profile                                                                                                                                                                                                                                                                                                                                                |
-| `--metrics`      | all                                              | Space-separated subset: `consistency relevance`                                                                                                                                                                                                                                                                                                                                     |
-| `--judge-model`  | `$EVAL_ANTHROPIC_MODEL` (required)               | Bedrock model for LLM judging                                                                                                                                                                                                                                                                                                                                                       |
-| `--judge-region` | `eu-west-1`                                      | AWS region for judge model                                                                                                                                                                                                                                                                                                                                                          |
-| `--weights`      | the weights in the profiles file `generate` read | Profiles file written by `weights.py`; adds `weighted_aggregate` and `coverage.weight_scored` to the results. Without it, `score` uses the plans file's `config.profiles_file` if it has a weight for every scored profile, and otherwise scores unweighted (with a note if the file is unreadable or only partly weighted). `results.json` records the file used as `weights_file` |
-| `--results-out`  | `results.json`                                   | Where to write metric results                                                                                                                                                                                                                                                                                                                                                       |
-=======
 | Flag | Default | Purpose |
 |---|---|---|
 | `--profile` | — | Score these profile ids only (one or more; put it after `plans`) |
@@ -1346,7 +1396,6 @@ same plans file, `-N`, `--metrics` and judge model and region; otherwise it stop
 with an error rather than mixing judgements. Without `--resume`, a leftover
 `.partial` is discarded, with a warning. A profile cut off part-way is judged
 again in full.
->>>>>>> d46ab73 (docs: update ref to harness score)
 
 ## Viewing results
 
@@ -1434,6 +1483,60 @@ The page embeds the full contents of the results files and works offline. Like t
 results files, it contains local file paths and the judge's text about each plan, so
 check it before sharing. It never contains the runtime ARN.
 
+## Tool results
+
+`generate` also keeps what the planner's tools returned for each plan, for
+faithfulness and the experiment measures that check a plan against what the
+planner saw. It asks the runtime for them, and each generation's go in a folder
+next to the plans file, named after it:
+
+```
+data/plans.json
+data/plans.tool-results/<session_id>.json    # one per generation
+```
+
+Each file holds `{session_id, tool_results, run_stats}`. `tool_results` lists
+every tool call in order, each with `tool_name`, `input`, `status`, the `result`
+text and its length (`result_chars`). `run_stats` has the model, token counts
+(including cache reads and writes), agent loop cycles, the agent's own run time
+and the calls per tool. The file is written before its plan is added to the plans
+file, so every plan in a stopped run has its file.
+
+Each plan in the plans file gains:
+
+| Field | What it holds |
+|---|---|
+| `tool_results_file` | The generation's file, relative to the plans file (`plans.tool-results/<session_id>.json`); `null` if the runtime sent none |
+| `run_stats` | As in the file |
+| `tool_call_count` | Number of tool calls |
+| `tool_result_chars` | Total length of the tool results |
+| `response_time_s` | How long the successful call took, without earlier failed attempts or the waits between them |
+
+Read the results with the loader, not by opening the file yourself:
+
+```python
+from metrics.tool_results import load_tool_results
+
+found = load_tool_results("data/plans.json", generation)  # one entry from doc["plans"][pid]
+if found is not None:
+    found["tool_results"], found["run_stats"]
+```
+
+It returns `None` for a plan with no tool results, and raises
+`ToolResultsError`, naming the path, if the recorded file is missing or not valid
+JSON. Paths are relative, so move or copy the plans file and its folder together.
+
+A runtime deployed before tool results were added returns only the plan. Its
+plans are saved as before, marked `no_tool_results: true`, and counted in
+`config.generations_without_tool_results`; `generate` warns once per run. Plans
+files made before this change have none of these fields, and `score`,
+`run_app.py --from-plans`, `--resume` and the dashboard read them as before.
+
+**Size.** A generation's tool results are typically 100–250 KB, so a full run
+(about 170 generations) adds tens of MB. The folder sits in `data/`, which git
+ignores, like the plans and results files. Check it before sharing, as you would
+the plans file.
+
 ## Limits
 
 Consistency needs at least two plans. With `G < 2` it is null for every profile, and
@@ -1463,8 +1566,141 @@ only when judging finishes, so a stopped run writes nothing; fix the credentials
 and rerun `score`.
 
 Faithfulness (checking a plan against the knowledge-graph results the planner
-saw) is not implemented: the hosted agent returns only the plan, not its
-tool-call results.
+saw) is not implemented yet. The tool results it needs are saved by `generate`
+(see **Tool results** above) for plans from a runtime deployed after tool results
+were added.
+
+
+## Comparing experiment arms (`metrics/compare.py`)
+
+For the service graph experiments (`docs/experiments/service_graph_experiments.md`).
+`compare.py` judges a challenger arm against the current champion from runs already
+generated and scored; it calls no model.
+
+```bash
+# 1. Store each scored run, with its metadata. Generate with --arm, score by both routes first.
+python -m metrics.compare store data/plans.json \
+    --results data/results.json --quality data/quality.json --eval-set driving \
+    --to data/experiments/baselines/driving/R-SG/run-1
+
+# 2. Measure the noise from the champion's two runs (A/A), pooled and per life event
+python -m metrics.compare noise R-SG -o data/experiments/noise-r-sg
+
+# 3. Once the team has agreed the margins: lock them (once, before step 1)
+python -m metrics.compare lock
+
+# 4. Judge a challenger
+python -m metrics.compare compare e3-d1 \
+    --challenger data/experiments/challengers/e3-d1 --champion R-SG
+```
+
+**Where runs live.** Each run is one arm's plans for one evaluation set, scored by both
+routes, in its own directory:
+
+```
+data/experiments/baselines/<eval set>/<R-SG|R-WEB|R-CHAT>/run-<N>[-blocked]/
+data/experiments/champions/<step>-<arm>/<eval set>/run-<N>[-blocked]/
+data/experiments/challengers/<arm>/<eval set>/run-<N>[-blocked]/
+```
+
+Each holds `plans.json` (with its `plans.tool-results/` folder), `results.json`
+(`metrics.harness score`), `quality.json` (`run_app.py --from-plans --results-out`) and
+`meta.json`. `store` copies the three files in and writes `meta.json`: the arm's label,
+variant, blocking flag, prompt path, image digest, model ID and graph version (from the
+plans file's `config.arm`), the evaluation set, the run number, the profile weights,
+SHA-256 hashes of the arm's prompt, the shared prompt (`agent/app/system_prompt.md`) and
+the plan format (`agent/app/structured_outputs.py`), and `--items-removed` for a
+Simplification arm. Store a run soon after making it, from the same checkout, because the
+hashes are taken then. `store` refuses a plans file with no `config.arm`, results scored
+from a different plans file, or a directory name whose `-blocked` doesn't match the arm.
+
+The evaluation set name is the life event, and must match `life_events` in the stacks
+file: for example `driving` and `having-a-baby`.
+
+**What it refuses to compare.** A baseline with a different model ID, shared-prompt hash
+or plan format, naming the field; a champion on a different graph version, naming both;
+and any run whose graph version is `unknown`.
+
+**Stacks: `data/experiments/stacks.json`.** One entry per experiment:
+
+```json
+{
+  "experiments": {
+    "e3-d1": {
+      "stack": "simplification",
+      "primary": ["f1", "relevance"],
+      "guardrails": ["recall", "contradicted_rate"],
+      "budget": null,
+      "life_events": ["driving", "having-a-baby"]
+    },
+    "e1-a1": {
+      "stack": "coverage",
+      "primary": ["recall"],
+      "guardrails": ["precision", "irrelevant_rate", "contradicted_rate"],
+      "budget": {"max_tokens_ratio": 1.5, "max_p95_response_time_s": 600},
+      "life_events": ["driving", "having-a-baby"]
+    }
+  }
+}
+```
+
+`stack` is `coverage`, `simplification` or `right-for-this-person`, and picks the
+adoption rule. `budget` is `null` (reported only) or limits measured against R-SG: median
+tokens per plan as a multiple of R-SG's, and 95th-percentile response time in seconds.
+`decide_on` is `unweighted` (the default) or `weighted`.
+
+The measures are `recall`, `precision`, `f1` and `blocked_steps` (Route 1: mean blocked
+steps presented per plan), and `relevance`, `irrelevant_rate`, `contradicted_rate` (the
+shares of judged tasks with that verdict), `fact_consistency`, `structure_consistency` and
+`service_stability` (Route 2). Each is a per-profile value, averaged over the profile's
+plans and over the arm's runs.
+
+**Margins: `data/experiments/margins.json`.** The worst change allowed for each measure,
+signed: negative for measures where higher is better, positive for the rates and
+`blocked_steps`.
+
+```json
+{"margins": {"recall": -0.03, "precision": -0.03, "f1": -0.03, "relevance": -0.02,
+             "irrelevant_rate": 0.02, "contradicted_rate": 0.01}}
+```
+
+`lock` adds `locked_at` and writes the file's SHA-256 to `margins.lock`; it refuses to
+lock twice unless you pass `--force` (record why). Without a lock, `compare` reports the
+measures with no pass or fail; if the file has changed since it was locked, it refuses to
+judge and names the file. The output records the hash.
+
+**How it judges.** Profiles are paired across the two arms; only profiles in both count,
+and the number left out is reported. A paired bootstrap (10,000 resamples, seed 20261208,
+both recorded) resamples profiles within each life event, and the pooled result is the
+mean of the life events' results, so each life event counts equally. Everything is
+reported pooled and per life event, weighted and unweighted. `--single-event` judges on
+one life event with no pooling (E6).
+
+- **Noise floor:** the 95th percentile of the absolute bootstrapped difference between the
+  champion's two runs (the largest pair, with more runs). With only one run, `compare`
+  refuses to judge.
+- **Smallest detectable effect:** 2.80 times the A/A bootstrap standard error (80% power,
+  95% level). A margin smaller than it is flagged: that measure can't pass non-inferiority
+  at this sample size.
+- **Coverage and Right for this person:** the pooled primary measure must improve by more
+  than the noise floor, with its 95% interval excluding zero; no life event's primary
+  measure may be worse than the margin (no-harm); each guardrail must pass non-inferiority
+  pooled (the worst end of its interval within the margin); and the budget must hold.
+- **Simplification:** each primary measure (F1 and relevance) must pass non-inferiority
+  pooled, and the no-harm check per life event; each guardrail must pass non-inferiority.
+  The items removed are reported.
+- **Drift, for every stack:** each guardrail must also pass non-inferiority against R-SG.
+- **Blocked runs decide** where an arm has them; the unblocked runs get their own column.
+
+R-SG, R-WEB and R-CHAT are read from `data/experiments/baselines/`. A baseline with no
+stored runs (R-CHAT, for now) is an empty column and doesn't change the result.
+
+**Output.** A Markdown table, printed and saved as
+`<challenger>/compare-<experiment>.md`, and the same as JSON (`-o` sets another path).
+The table has a column per arm, rows for pooled and each life event, the changes with
+their intervals, margin, noise floor and detectable effect, the budget, and the result:
+**Pass**, **Fail** with every failed rule named, or **Not judged** with the reason.
+`compare` exits 0 whenever it writes a report, and 1 with an error if it can't compare.
 
 ---
 

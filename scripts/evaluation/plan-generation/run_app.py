@@ -30,7 +30,6 @@ harness: python -m metrics.harness generate|score
 
 import argparse
 import collections
-import collections
 import datetime
 import hashlib
 import json
@@ -192,7 +191,9 @@ def make_agent_client(runtime_arn, timeout=300):
     )
 
 
-def call_api(client, runtime_arn, situation, context, session_id=None):
+def call_api(
+    client, runtime_arn, situation, context, session_id=None, include_tool_results=False
+):
     """Send one profile's situation and context to the hosted planner agent.
 
     Args:
@@ -201,14 +202,21 @@ def call_api(client, runtime_arn, situation, context, session_id=None):
         situation: Sentence from `profile_situation`.
         context: Dict built by `profile_context`.
         session_id: AgentCore session to run in; a new one if not given.
+        include_tool_results: Ask the planner for its tool results and run stats
+            too (``include_tool_results: true`` in the payload). For evaluation.
 
     Returns:
-        The agent's output dict, with ``plan``, ``agent_help`` and ``timestamp``.
+        The agent's output dict, with ``plan``, ``agent_help`` and ``timestamp``,
+        and ``tool_results`` and ``run_stats`` if asked for and the runtime
+        supports them.
 
     Raises:
         RuntimeError: If the invocation fails or the reply has no output.
     """
-    body = json.dumps({"situation": situation, "user_context": context}).encode()
+    payload = {"situation": situation, "user_context": context}
+    if include_tool_results:
+        payload["include_tool_results"] = True
+    body = json.dumps(payload).encode()
     try:
         reply = client.invoke_agent_runtime(
             agentRuntimeArn=runtime_arn,
@@ -469,7 +477,9 @@ def _config(args, truth_path, plans_doc, rows, weights):
 
     `plans_file` and `plans_generated_at` are recorded as `metrics.harness
     score` records them, so the dashboard can pair plan-quality and harness
-    results for the same plans. The agent's ARN is never recorded.
+    results for the same plans. A labelled plans file's `config.arm` is copied
+    as `arm`, as `metrics.harness score` copies it. The agent's ARN is never
+    recorded.
     """
     digest = hashlib.sha256(pathlib.Path(truth_path).read_bytes()).hexdigest()
     plans_per_profile = collections.Counter(x["profile_id"] for x in rows)
@@ -487,6 +497,11 @@ def _config(args, truth_path, plans_doc, rows, weights):
         "G": max(plans_per_profile.values(), default=0),
         "scored_profile": args.profile,
         "matcher": "url; sub-page as parent; match_terms on task title for shared urls",
+        **(
+            {"arm": arm}
+            if (arm := ((plans_doc or {}).get("config") or {}).get("arm"))
+            else {}
+        ),
     }
 
 
