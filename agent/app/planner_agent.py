@@ -1,4 +1,3 @@
-import json
 import os
 import time
 
@@ -9,7 +8,6 @@ from mcp.client.streamable_http import streamable_http_client
 from shared.invocation_log import session_label
 from shared.log_utils import StructuredLogger
 from shared.retry import BedrockRetryStrategy
-from shared.utils import read_file_content
 from strands import Agent
 from strands.hooks import (
     AfterInvocationEvent,
@@ -21,8 +19,10 @@ from strands.hooks import (
 )
 from strands.models import BedrockModel
 from strands.tools.mcp import MCPClient
+from strands.tools.structured_output.structured_output_tool import StructuredOutputTool
 from strands.types.exceptions import StructuredOutputException
 from structured_outputs import ResultPayload
+from tool_results import build_run_stats, extract_tool_results
 
 load_dotenv()
 
@@ -36,7 +36,28 @@ if MCP_MODE == "local":
 else:
     GRAPH_MCP_URL = os.getenv("GRAPH_GATEWAY_URL")
 
-SYSTEM_PROMPT = read_file_content("./system_prompt.md")
+DEFAULT_SYSTEM_PROMPT_PATH = "./system_prompt.md"
+
+
+def load_system_prompt(path: str | None = None) -> str:
+    """Read the system prompt from SYSTEM_PROMPT_PATH, so each experiment arm can use its own.
+
+    Relative paths resolve from the working directory, as `./system_prompt.md` always has
+    (agent/app locally, /app/app in the image). A missing or empty file stops startup.
+    """
+    path = path or os.getenv("SYSTEM_PROMPT_PATH") or DEFAULT_SYSTEM_PROMPT_PATH
+    try:
+        with open(path, encoding="utf-8") as f:
+            prompt = f.read()
+    except FileNotFoundError as e:
+        raise RuntimeError(f"System prompt not found: {path} (SYSTEM_PROMPT_PATH)") from e
+    if not prompt.strip():
+        raise RuntimeError(f"System prompt is empty: {path} (SYSTEM_PROMPT_PATH)")
+    return prompt
+
+
+SYSTEM_PROMPT_PATH = os.getenv("SYSTEM_PROMPT_PATH") or DEFAULT_SYSTEM_PROMPT_PATH
+SYSTEM_PROMPT = load_system_prompt(SYSTEM_PROMPT_PATH)
 
 
 class PlannerObservabilityHooks(HookProvider):
@@ -50,6 +71,16 @@ class PlannerObservabilityHooks(HookProvider):
         self.logger = logger
         self._invocation_start: float | None = None
         self._last_tool_result_at: float | None = None
+        self._tool_started: dict[str, float] = {}
+        self._tool_ended: dict[str, float] = {}
+
+    def durations_ms(self) -> dict[str, int]:
+        """How long each tool call took, by toolUseId, for calls that started and ended."""
+        return {
+            tool_use_id: round((self._tool_ended[tool_use_id] - started) * 1000)
+            for tool_use_id, started in self._tool_started.items()
+            if tool_use_id in self._tool_ended
+        }
 
     def register_hooks(self, registry: HookRegistry, **kwargs) -> None:
         registry.add_callback(BeforeInvocationEvent, self._on_invocation_start)
@@ -73,6 +104,7 @@ class PlannerObservabilityHooks(HookProvider):
 
     def _on_tool_start(self, event: BeforeToolCallEvent) -> None:
         tool_use = event.tool_use
+        self._tool_started[tool_use.get("toolUseId")] = time.perf_counter()
         self.logger.log(
             "INFO",
             f"TOOL USE: {tool_use.get('name')}",
@@ -89,6 +121,7 @@ class PlannerObservabilityHooks(HookProvider):
             else None
         )
         self._last_tool_result_at = time.perf_counter()
+        self._tool_ended[event.tool_use.get("toolUseId")] = self._last_tool_result_at
         self.logger.log(
             "INFO",
             "Tool result received",
@@ -111,45 +144,50 @@ def _build_mcp_client_service_graph() -> MCPClient:
             StdioServerParameters(
                 command="npx",
                 args=["tsx", f"{GRAPH_MCP_URL}/src/graph-server.ts"],
-                env={"PATH": os.environ.get("PATH", "")},
+                env=_local_graph_server_env(),
             )
         )
     )
 
 
-def _extract_tool_trace(messages: list) -> list[dict]:
-    """Walk agent conversation history and return one entry per tool result."""
-    tool_uses: dict[str, dict] = {}
-    for msg in messages:
-        for block in msg.get("content", []) if isinstance(msg, dict) else []:
-            if isinstance(block, dict) and "toolUse" in block:
-                tu = block["toolUse"]
-                tool_uses[tu.get("toolUseId", "")] = {
-                    "name": tu.get("name"),
-                    "input": tu.get("input"),
-                }
+# Settings the graph server reads to choose an experiment arm (mcp-servers/service-graph
+# README). Deployed arms set them on the Lambda; locally they're passed through from here.
+GRAPH_SERVER_SETTINGS = (
+    "GRAPH_VARIANT",
+    "GRAPH_BLOCK_STEP_BY_STEP",
+    "WEB_ALLOWED_HOSTS",
+    "WEB_CACHE_TABLE",
+    "WEB_CACHE_RUN_ID",
+)
 
-    trace = []
-    for msg in messages:
-        for block in msg.get("content", []) if isinstance(msg, dict) else []:
-            if isinstance(block, dict) and "toolResult" in block:
-                tr = block["toolResult"]
-                tool_use_info = tool_uses.get(tr.get("toolUseId", ""), {})
-                parts = []
-                for item in tr.get("content", []):
-                    if isinstance(item, dict):
-                        if "text" in item:
-                            parts.append(item["text"])
-                        elif "json" in item:
-                            parts.append(json.dumps(item["json"]))
-                if parts:
-                    trace.append({
-                        "tool_name": tool_use_info.get("name"),
-                        "tool_input": tool_use_info.get("input"),
-                        "tool_result": "\n".join(parts),
-                    })
 
-    return trace
+def _local_graph_server_env() -> dict[str, str]:
+    env = {"PATH": os.environ.get("PATH", "")}
+    env.update({name: os.environ[name] for name in GRAPH_SERVER_SETTINGS if name in os.environ})
+    return env
+
+
+# The tool Strands generates from ResultPayload to return the plan. Its call isn't a tool
+# result the plan draws on, so it's left out of tool_results.
+STRUCTURED_OUTPUT_TOOL = StructuredOutputTool(ResultPayload).tool_name
+
+
+def _evaluation_fields(agent: Agent, hooks: PlannerObservabilityHooks) -> dict:
+    """tool_results and run_stats, for a caller that asked for them."""
+    tool_results = extract_tool_results(
+        getattr(agent, "messages", None) or [], exclude_tool=STRUCTURED_OUTPUT_TOOL
+    )
+    durations = hooks.durations_ms()
+    for entry in tool_results:
+        entry["duration_ms"] = durations.get(entry["tool_use_id"])
+
+    metrics = getattr(agent, "event_loop_metrics", None)
+    usage = getattr(metrics, "accumulated_usage", None) if metrics else None
+    summary = metrics.get_summary() if metrics else None
+    return {
+        "tool_results": tool_results,
+        "run_stats": build_run_stats(usage, summary, MODEL_ID, tool_results),
+    }
 
 
 class PlannerAgentRunner:
@@ -165,13 +203,20 @@ class PlannerAgentRunner:
         if logger:
             logger.log("INFO", f"Utilising Model: {MODEL_ID}")
             logger.log(
+                "INFO", "System prompt loaded", system_prompt_path=SYSTEM_PROMPT_PATH, step="prompt"
+            )
+            logger.log(
                 "INFO",
                 f"Configuring MCP ({MCP_MODE})",
                 mcp_target=GRAPH_MCP_URL,
                 step="mcp_config",
             )
 
-    async def run(self, prompt: str, date_today: str = "", return_trace: bool = False) -> dict:
+    async def run(
+        self, prompt: str, date_today: str = "", include_tool_results: bool = False
+    ) -> dict:
+        """Generate a plan. With include_tool_results, the reply also has tool_results and
+        run_stats (for evaluation), on every path that returns."""
         boto_config = BotocoreConfig(read_timeout=180)
         model = BedrockModel(
             model_id=MODEL_ID,
@@ -186,15 +231,21 @@ class PlannerAgentRunner:
             f"{SYSTEM_PROMPT}\n\n### Known context\n{date_today}" if date_today else SYSTEM_PROMPT
         )
 
+        hooks = PlannerObservabilityHooks(self.logger)
         # Managed integration — passing the MCPClient into tools=[] handles
         # connection lifecycle automatically, no `with mcp_client:` needed.
         agent = Agent(
             model=model,
             tools=[mcp_client],
             system_prompt=system_prompt,
-            hooks=[PlannerObservabilityHooks(self.logger)],
+            hooks=[hooks],
             retry_strategy=BedrockRetryStrategy(),
         )
+
+        def reply(fields: dict) -> dict:
+            return (
+                {**fields, **_evaluation_fields(agent, hooks)} if include_tool_results else fields
+            )
 
         self.logger.log("INFO", "Starting Planner Agent", model=MODEL_ID, prompt_length=len(prompt))
 
@@ -226,7 +277,7 @@ class PlannerAgentRunner:
                 error=str(e),
                 step="structured_output_failed",
             )
-            return {"plan": None, "agent_help": None}
+            return reply({"plan": None, "agent_help": None})
         except Exception as e:
             self.logger.log(
                 "ERROR",
@@ -243,7 +294,7 @@ class PlannerAgentRunner:
             self.logger.log(
                 "WARNING", "No structured output returned by agent", step="completion_check"
             )
-            return {"plan": None, "agent_help": None}
+            return reply({"plan": None, "agent_help": None})
 
         if parsed.plan is None:
             self.logger.log(
@@ -268,15 +319,6 @@ class PlannerAgentRunner:
                 for task in step.get("tasks", []):
                     task["completed"] = False
 
-        trace = None
-        if return_trace:
-            raw_messages = getattr(agent, "messages", None) or []
-            trace = _extract_tool_trace(raw_messages)
-
         # `agent_help` is no longer generated — it is not consumed by any downstream caller.
         # Return None as a dummy to preserve the output dict shape without spending tokens.
-        return {
-            "plan": plan_dict,
-            "agent_help": None,
-            "trace": trace,
-        }
+        return reply({"plan": plan_dict, "agent_help": None})

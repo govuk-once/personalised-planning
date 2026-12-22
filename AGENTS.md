@@ -84,6 +84,14 @@ uv sync                                     # deps + lockfile at agent/
 (cd chat && PYTHONPATH=.. uv run python main.py)
 ```
 
+The planner's tests live in `tests/agent/` and need the agent's environment:
+
+```bash
+cd agent && uv run pytest ../tests/agent
+```
+
+From the repo root, `uv run pytest tests/` collects them, but skips the ones that need Strands.
+
 ### Frontend
 
 ```bash
@@ -126,6 +134,8 @@ The agents are configured via environment variables (set in `.env`). The backend
 - `MCP_MODE` — `local` (stdio) or `remote` (HTTP gateway)
 - `GRAPH_SERVER_PATH` — path to MCP server source (local mode)
 - `GRAPH_GATEWAY_URL` — deployed MCP gateway URL (remote mode)
+- `SYSTEM_PROMPT_PATH` — the planner's system prompt (default `./system_prompt.md`, relative to `agent/app`, or `/app/app` in the image). Experiment arms point it at a file in `agent/app/prompts/`, such as `prompts/baseline-web.md` for R-WEB. A missing or empty file stops the planner at startup.
+- `GRAPH_VARIANT`, `GRAPH_BLOCK_STEP_BY_STEP`, `WEB_ALLOWED_HOSTS` — the graph server's experiment-arm settings (see `mcp-servers/service-graph/README.md`). In local MCP mode the planner passes them to the graph server it starts.
 
 ## Workspace Structure
 

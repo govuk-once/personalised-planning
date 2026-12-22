@@ -19,9 +19,13 @@ async def run_planner(
     auth_token: str | None = None,
     user_context: dict[str, Any] | None = None,
     logger: StructuredLogger | None = None,
+    include_tool_results: bool = False,
 ) -> dict[str, Any]:
     """
     Core planning logic shared between local FastAPI and AgentCore entrypoints.
+
+    With include_tool_results (only the evaluation harness sets it), the response also has
+    `tool_results` and `run_stats`.
     """
     try:
         logger.log("INFO", "Planner agent invoked")
@@ -59,13 +63,18 @@ async def run_planner(
             step="process_request",
         )
 
-        outputs = await agent.run(prompt, date_today=date_today)
+        outputs = await agent.run(
+            prompt, date_today=date_today, include_tool_results=include_tool_results
+        )
 
         response = {
             "plan": outputs["plan"],
             "agent_help": outputs["agent_help"],
             "timestamp": datetime.now(UTC).isoformat(),
         }
+        if include_tool_results:
+            response["tool_results"] = outputs["tool_results"]
+            response["run_stats"] = outputs["run_stats"]
         return response
 
     except Exception as e:
