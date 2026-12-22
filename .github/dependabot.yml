@@ -3,7 +3,6 @@ updates:
   - package-ecosystem: npm
     directories:
       - "/frontend"
-      - "/agentcore/cdk"
       - "/mcp-servers/service-graph"
     schedule:
       interval: weekly
@@ -27,6 +26,25 @@ updates:
           - "eslint-*"
           - "prettier"
           - "standard"
+  # The agentcore CLI vends the CDK dependency versions in agentcore/cdk/package.json and
+  # refuses to build if a pin is newer than the ones it vends. Bump these together, by
+  # hand, when upgrading the CLI (`agentcore update`).
+  - package-ecosystem: npm
+    directory: "/agentcore/cdk"
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 15
+    allow:
+      - dependency-type: direct
+    ignore:
+      - dependency-name: "@aws/agentcore-cdk"
+      - dependency-name: "aws-cdk-lib"
+      - dependency-name: "aws-cdk"
+      - dependency-name: "constructs"
+      - dependency-name: "typescript"
+      - dependency-name: "@types/node"
   - package-ecosystem: uv
     directory: /
     schedule:

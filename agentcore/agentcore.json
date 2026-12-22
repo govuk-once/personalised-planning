@@ -81,6 +81,90 @@
       ],
       "networkMode": "PUBLIC",
       "protocol": "HTTP"
+    },
+    {
+      "name": "plannerBaselineGraph",
+      "build": "Container",
+      "entrypoint": "app/main.py",
+      "codeLocation": "agent/",
+      "dockerfile": "Dockerfile",
+      "envVars": [
+        {
+          "name": "CLAUDE_CODE_ENABLE_TELEMETRY",
+          "value": "1"
+        },
+        {
+          "name": "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+          "value": "1"
+        },
+        {
+          "name": "OTEL_TRACES_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_METRICS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_LOGS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "ANTHROPIC_MODEL",
+          "value": "eu.anthropic.claude-sonnet-5"
+        },
+        {
+          "name": "SYSTEM_PROMPT_PATH",
+          "value": "./system_prompt.md"
+        }
+      ],
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP",
+      "additionalPolicies": [
+        "../agentcore/policies/planner-secret-read.json"
+      ]
+    },
+    {
+      "name": "plannerBaselineWeb",
+      "build": "Container",
+      "entrypoint": "app/main.py",
+      "codeLocation": "agent/",
+      "dockerfile": "Dockerfile",
+      "envVars": [
+        {
+          "name": "CLAUDE_CODE_ENABLE_TELEMETRY",
+          "value": "1"
+        },
+        {
+          "name": "CLAUDE_CODE_ENHANCED_TELEMETRY_BETA",
+          "value": "1"
+        },
+        {
+          "name": "OTEL_TRACES_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_METRICS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "OTEL_LOGS_EXPORTER",
+          "value": "otlp"
+        },
+        {
+          "name": "ANTHROPIC_MODEL",
+          "value": "eu.anthropic.claude-sonnet-5"
+        },
+        {
+          "name": "SYSTEM_PROMPT_PATH",
+          "value": "./prompts/baseline-web.md"
+        }
+      ],
+      "networkMode": "PUBLIC",
+      "protocol": "HTTP",
+      "additionalPolicies": [
+        "../agentcore/policies/planner-secret-read.json"
+      ]
     }
   ],
   "memories": [],
@@ -88,7 +172,54 @@
   "credentials": [],
   "evaluators": [],
   "onlineEvalConfigs": [],
-  "agentCoreGateways": [],
+  "agentCoreGateways": [
+    {
+      "name": "sg-exp-baseline",
+      "description": "Service graph experiment arm baseline: one Lambda target, sg-exp-baseline",
+      "targets": [
+        {
+          "name": "govuk-graph-lambda-target",
+          "targetType": "lambdaFunctionArn",
+          "lambdaFunctionArn": {
+            "lambdaArn": "arn:aws:lambda:eu-west-2:097853039017:function:sg-exp-baseline",
+            "toolSchemaFile": "agentcore/tool-schemas/graph.json"
+          }
+        }
+      ],
+      "authorizerType": "NONE",
+      "enableSemanticSearch": false,
+      "exceptionLevel": "NONE",
+      "boundRuntime": "plannerBaselineGraph",
+      "discoveryPrefix": "GRAPH_GATEWAY",
+      "tags": {
+        "experiment": "service-graph",
+        "arm": "baseline"
+      }
+    },
+    {
+      "name": "sg-exp-baseline-web",
+      "description": "Service graph experiment arm baseline-web: one Lambda target, sg-exp-baseline-web",
+      "targets": [
+        {
+          "name": "govuk-graph-lambda-target",
+          "targetType": "lambdaFunctionArn",
+          "lambdaFunctionArn": {
+            "lambdaArn": "arn:aws:lambda:eu-west-2:097853039017:function:sg-exp-baseline-web",
+            "toolSchemaFile": "agentcore/tool-schemas/web.json"
+          }
+        }
+      ],
+      "authorizerType": "NONE",
+      "enableSemanticSearch": false,
+      "exceptionLevel": "NONE",
+      "boundRuntime": "plannerBaselineWeb",
+      "discoveryPrefix": "GRAPH_GATEWAY",
+      "tags": {
+        "experiment": "service-graph",
+        "arm": "baseline-web"
+      }
+    }
+  ],
   "policyEngines": [],
   "configBundles": [],
   "harnesses": []

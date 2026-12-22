@@ -11,13 +11,16 @@
     "clean": "rm -rf dist"
   },
   "devDependencies": {
-    "@types/node": "~26.6.11",
-    "aws-cdk": "~2.1149.0",
-    "typescript": "~7.0.2"
+    "@types/node": "~24.13.3",
+    "aws-cdk": "~2.1126.0",
+    "typescript": "~5.9.3"
   },
   "dependencies": {
-    "@aws/agentcore-cdk": "1.4.0",
-    "aws-cdk-lib": "~2.278.0",
+    "@aws/agentcore-cdk": "1.7.0",
+    "aws-cdk-lib": "~2.269.0",
     "constructs": "~10.7.0"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
   }
 }

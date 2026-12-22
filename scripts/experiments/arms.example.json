@@ -1,0 +1,31 @@
+{
+  "r-sg": {
+    "runtime_arn": "arn:aws:bedrock-agentcore:eu-west-2:<account>:runtime/<plannerBaselineGraph runtime id>",
+    "variant": ["baseline"],
+    "blocked": false,
+    "prompt_path": "./system_prompt.md",
+    "image_digest": "sha256:<plannerBaselineGraph image digest>",
+    "model_id": "eu.anthropic.claude-sonnet-5",
+    "graph_version": "sha256:7b948c10663130d417472f6b4fde30878c52cdb6fe26a46c351c86e2d4423cca"
+  },
+  "r-web": {
+    "runtime_arn": "arn:aws:bedrock-agentcore:eu-west-2:<account>:runtime/<plannerBaselineWeb runtime id>",
+    "variant": ["web-only"],
+    "blocked": false,
+    "prompt_path": "./prompts/baseline-web.md",
+    "image_digest": "sha256:<plannerBaselineWeb image digest>",
+    "model_id": "eu.anthropic.claude-sonnet-5",
+    "graph_version": "sha256:7b948c10663130d417472f6b4fde30878c52cdb6fe26a46c351c86e2d4423cca",
+    "web_cache_run_id": "<the --run-id deploy_arm.sh last set>"
+  },
+  "r-web-blocked": {
+    "runtime_arn": "arn:aws:bedrock-agentcore:eu-west-2:<account>:runtime/<plannerBaselineWeb runtime id>",
+    "variant": ["web-only"],
+    "blocked": true,
+    "prompt_path": "./prompts/baseline-web.md",
+    "image_digest": "sha256:<plannerBaselineWeb image digest>",
+    "model_id": "eu.anthropic.claude-sonnet-5",
+    "graph_version": "sha256:7b948c10663130d417472f6b4fde30878c52cdb6fe26a46c351c86e2d4423cca",
+    "web_cache_run_id": "<the --run-id deploy_arm.sh last set>"
+  }
+}
