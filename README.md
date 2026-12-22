@@ -69,3 +69,7 @@ Run hooks manually on all files:
 ```bash
 uv run pre-commit run --all-files
 ```
+
+## Deployment
+
+See [docs/deployment.md](docs/deployment.md).

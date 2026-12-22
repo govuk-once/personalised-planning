@@ -3,6 +3,9 @@
 The whole service as a CDK app. `-c name=<name>` deploys a separate copy of it as the stacks
 `pp-<name>` (eu-west-2) and `pp-<name>-firewall` (us-east-1).
 
+What it deploys, how the code is laid out and how changes are deployed:
+[docs/deployment.md](../docs/deployment.md).
+
 ## Deploy
 
 Making a copy needs a fine-grained GitHub token for this repository with read access to Contents,

@@ -9,6 +9,7 @@ used.
 
 - Removes `amplify/`, `amplify.yml` and the root package files only they used.
 - Points the docs at `infrastructure/`.
+- Adds `docs/deployment.md`, which describes the deployment.
 - Keeps the AgentCore CLI project, which deploys its own agents.
 - **BREAKING**: the current Amplify app can no longer build `main`.
 

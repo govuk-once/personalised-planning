@@ -22,7 +22,7 @@ The system has four main components:
 
 ## Infrastructure
 
-`infrastructure/` is the CDK app that deploys the whole service: the team's site, clones and pull request previews. See `infrastructure/README.md`.
+`infrastructure/` is the CDK app that deploys the whole service: the team's site, clones and pull request previews. See `docs/deployment.md` and `infrastructure/README.md`.
 
 ## AgentCore CLI project
 
