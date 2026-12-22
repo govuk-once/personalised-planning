@@ -1,0 +1,34 @@
+[
+  {
+    "name": "fetch_govuk_page",
+    "description": "Fetch the content of a GOV.UK page.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "description": "The GOV.UK URL to fetch."
+        }
+      },
+      "required": [
+        "url"
+      ]
+    }
+  },
+  {
+    "name": "search_govuk",
+    "description": "Search GOV.UK for information about government services. Returns page titles, descriptions, and URLs.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "description": "Search query (will be scoped to GOV.UK)."
+        }
+      },
+      "required": [
+        "query"
+      ]
+    }
+  }
+]
