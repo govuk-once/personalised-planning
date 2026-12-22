@@ -1,0 +1,48 @@
+{
+  "repo": "https://github.com/MaxwellRiess/UK-Gov-Service-Graph-poc",
+  "commit": null,
+  "closest_commit": "efabc96",
+  "closest_commit_note": "No upstream commit's src/graph-data.ts matches the synced copy. efabc96 (2026-09-28) is the closest, and still differs by about 15,000 changed lines.",
+  "synced_at": "2026-10-01T13:23:48+01:00",
+  "synced_in": "c1f981f",
+  "upstream_files": [
+    "src/graph-data.ts",
+    "src/graph-engine.ts",
+    "src/graph-server.ts",
+    "src/lambda-handler.ts",
+    "src/provenance-view.ts",
+    "src/provenance.ts",
+    "src/rules.ts",
+    "data/provenance.json"
+  ],
+  "changed_locally": {
+    "data/provenance.json": [
+      "b3e2560"
+    ],
+    "src/graph-data.ts": [
+      "617b58f"
+    ],
+    "src/graph-engine.ts": [
+      "service-graph-experiment-setup"
+    ],
+    "src/graph-server.ts": [
+      "99ee0db",
+      "999cbd2",
+      "service-graph-experiment-setup"
+    ],
+    "src/lambda-handler.ts": [
+      "41275d6",
+      "service-graph-experiment-setup"
+    ],
+    "src/provenance-view.ts": [
+      "8a97cdd"
+    ],
+    "src/rules.ts": [
+      "99ee0db",
+      "999cbd2",
+      "service-graph-experiment-setup"
+    ]
+  },
+  "syncs_frozen": "For the service graph experiments programme. Re-syncing is a separate change.",
+  "graph_data_sha256": "7b948c10663130d417472f6b4fde30878c52cdb6fe26a46c351c86e2d4423cca"
+}

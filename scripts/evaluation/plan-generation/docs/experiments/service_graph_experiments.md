@@ -302,7 +302,7 @@ extra run a winner needs to measure its noise floor.
 
 | Step | Build effort | Scored runs | Main dependency |
 |---|---|---|---|
-| P0 | Large: variants, deploy script, R-WEB tools, `compare.py`, tool-result capture, faithfulness judge (before step 2) | 6 (R-SG twice, R-WEB twice blocked and twice unblocked) | None |
+| P0 | Large: variants, deploy script, R-WEB tools, `compare.py`, tool-result capture, faithfulness judge (before step 2) | 5 (R-SG twice, R-WEB twice blocked and once unblocked) | None |
 | 1. E3 D1 | Small: one variant | 1 to 2 | P0 |
 | 2. E1 A1 | Small to medium: reuses the R-WEB tools | 2 to 3 | P0 |
 | 3. E2 B1 | Large: audit, rule and curated nodes | 1 to 2 | Curation time |
@@ -346,7 +346,7 @@ a priority have no definition yet; see the [summary tables](#summary-tables).
 | **Leakage** | The planner could read the step-by-step guide behind the answer key. | Arms that can read GOV.UK run blocked, and the blocked run is the one that counts. |
 | **Live GOV.UK drift** | Search results and pages change between runs. | Responses are cached per run, and R-WEB is run twice. |
 | **Order effects and outside changes** | A strict ratchet makes results depend on order and on everything staying fixed. | See [the ratchet](#how-winners-stack-a-strict-ratchet): record "redundant with the champion", and rerun the champion when anything outside the experiment changes. |
-| **Upstream graph changes** | The graph is copied from upstream in whole files. A sync during the programme could change the baseline, or drop our accessor so every arm serves the baseline. | Runs record the upstream commit and `compare.py` refuses to mix commits. A test fails if a sync removes the accessor. Freeze syncs, or rerun the champion and baselines after one. |
+| **Upstream graph changes** | The graph is copied from upstream in whole files. A sync during the programme could change the baseline, or drop our accessor so every arm serves the baseline. | Syncs are frozen for the programme. Runs record the graph version and `compare.py` refuses to mix versions. A test fails if a sync removes the accessor. |
 | **Dependencies on other people** | IA review (E5), SME time (E6) and Chat store access (R-CHAT) could stall the sequence. | Raise these early (decisions 2, 6), and agree what happens if a step isn't ready on time. |
 | **Curation cost** | E2, E4 and E6 need sourced, checked data, which is slow to produce. | Each reports curation effort alongside its result, so the team can weigh the gain against the cost of maintaining it. |
 
@@ -505,14 +505,17 @@ run once per evaluation set and planner version and reused.
 | Baseline | What it is | Role |
 |---|---|---|
 | **R-SG** | The current service graph, unchanged. It's the first champion, so it's the first arm of ratchet step 1. Run twice to measure noise. | **The fixed starting point.** Reported in every results table, to show the cumulative change and to check drift. Adoption is decided against the current champion (see [the ratchet](#how-winners-stack-a-strict-ratchet)). |
-| **R-WEB** | No graph. The planner only has GOV.UK search and page fetching, copied from the POC's control setup. Same model, plan format and style rules as R-SG, so only the source of knowledge differs. Run twice, because live search results drift (responses are cached within a run). Run blocked and unblocked. | **Reported, not decisive.** If an arm can't beat R-WEB, the graph isn't adding value on that measure. |
+| **R-WEB** | No graph. The planner only has GOV.UK search and page fetching, copied from the POC's control setup. Same model, plan format and style rules as R-SG, so only the source of knowledge differs. Run twice blocked, because live search results drift (responses are cached within a run), and once unblocked to estimate the size of the leakage. | **Reported, not decisive.** If an arm can't beat R-WEB, the graph isn't adding value on that measure. |
 | **R-CHAT** | No graph. The planner only has a search tool over the GOV.UK Chat vector store. **To be added later.** | Reported, not decisive. Results tables include an empty column for it from the start. |
 
 ### What we evaluate on
 
 - **Driving:** car core v6.2, all 18 profiles, including those below the minimum weight, because
   the rare cases are where structural changes show.
-- **Having a baby:** v2, the 38 most common profiles.
+- **Having a baby:** v2, the 38 most common profiles. These are the 38 heaviest of the
+  960 common-path profiles, holding about 54% of the weight. Select them with
+  `--min-weight 0.0075`. The plan-generation README ("Pinning the scope") lists the
+  files and the commands that build them.
 - **Plans per profile:** 3, or 5 for experiments about consistency.
 
 > **We need more ground truth plans.** Every experiment is scored against answer keys for just
@@ -625,11 +628,16 @@ entry.
     upstream graph.
 - A `GRAPH_BLOCK_STEP_BY_STEP` environment variable (true or false) for the blocked runs. All
   content tools respect it.
-- **Graph version.** A `UPSTREAM.json` next to the copied files records the upstream commit.
-  The server logs it at startup, every run records it, and `compare.py` refuses to compare
-  runs made on different commits. A test fails if a sync removes the accessor, so a sync
-  can't quietly turn every arm back into the baseline. The commit the current copy came from
-  isn't recorded, so the first step is to identify it, or sync afresh from a named commit.
+- **Graph version.** A `UPSTREAM.json` next to the copied files records where the copy came
+  from and a hash of the graph data. That hash is the graph version: the server logs it at
+  startup, every run records it, and `compare.py` refuses to compare runs made on different
+  versions. A test fails if a sync removes the accessor, so a sync
+  can't quietly turn every arm back into the baseline.
+- **Syncs are frozen for the programme.** The current copy matches no upstream commit, and
+  this repo has since changed several of upstream's files, including real product features.
+  So the experiments run on the graph as it is now, and re-syncing is a separate change after
+  the programme: propose the local edits upstream, sync from a named commit, then rerun the
+  champion and baselines.
 - Log every tool call through `src/tool-log.ts`, with the service IDs or URLs it returned, the
   variant, the blocking flag and the trace ID. This is for checking the server's behaviour.
   The full results used for scoring come from tool-result capture, above.
@@ -648,14 +656,17 @@ entry.
     still match.
   - Check the field rules in `agentcore/.llm-context/agentcore.ts`.
 - **One planner runtime per arm** in `agentcore.json`, for example `plannerExpE3NoRelated`. Use
-  the same Dockerfile and `ANTHROPIC_MODEL`, and set `GRAPH_GATEWAY_URL` to the arm's gateway.
-  Names must not change later: renaming destroys and recreates the resource.
+  the same Dockerfile and `ANTHROPIC_MODEL`, and bind the arm's gateway to it (`boundRuntime`,
+  `discoveryPrefix: GRAPH_GATEWAY`), which sets its `GRAPH_GATEWAY_URL`. Give it the
+  secret-read policy too (`scripts/experiments/README.md`). Names must not change later:
+  renaming destroys and recreates the resource.
 - **Per-arm prompts.** `agent/app/planner_agent.py:39` always reads `./system_prompt.md`. Add
   a `SYSTEM_PROMPT_PATH` environment variable, and keep arm prompts in
   `agent/app/prompts/<arm>.md`, so arms can use a different prompt without a separate image.
 - **Deploy** with `agentcore build`, then `agentcore deploy`.
-- **Tear down** when an experiment closes: run `agentcore remove` for the runtime and gateway,
-  delete the Lambda, then build and deploy again.
+- **Tear down** when an experiment closes, with `scripts/experiments/teardown_arm.sh`: it runs
+  `agentcore remove` for the runtime (which removes its bound gateway), builds and deploys,
+  then deletes the Lambda and its log group.
 
 **Evaluation tooling** (`scripts/evaluation/plan-generation`)
 
@@ -736,13 +747,13 @@ entry.
 
 ### Done when
 
-- [ ] R-SG and R-WEB have each run twice on driving and having a baby. R-WEB has run blocked
-      and unblocked.
+- [ ] R-SG and R-WEB have each run twice on driving and having a baby. R-WEB's two runs are
+      blocked, and it has also run once unblocked on each.
 - [ ] The noise floor is known for every measure.
 - [ ] The smallest detectable effect is known for every measure, and the margins have been
       checked against it and locked (decision 7).
-- [ ] Every run records the upstream graph commit, all baselines used the same one, and the
-      sync check passes.
+- [ ] Every run records the graph version, all baselines used the same one, and the sync
+      check passes.
 - [ ] Tool-result capture is deployed, and every A/A run has its tool results and run
       statistics stored with its plans.
 - [ ] Before step 2: the faithfulness judge is built, spot-checked by hand, and has scored the

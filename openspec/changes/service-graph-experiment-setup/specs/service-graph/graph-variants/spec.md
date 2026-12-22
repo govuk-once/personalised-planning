@@ -61,18 +61,26 @@ the same selected variant, so no tool mixes the variant with the original graph.
 - **THEN** the result reflects the variant's rules, not the original ones
 
 ### Requirement: Graph version reported at startup
-The graph server SHALL record the upstream commit the graph was copied from, as stated in
-`UPSTREAM.json`, and the active variant and blocking flag, in its first log entry at startup.
-If `UPSTREAM.json` is missing, the commit SHALL be recorded as `unknown`.
+The graph server SHALL report a graph version in its first log entry at startup, together
+with the active variant list and blocking flag. The graph version SHALL be the SHA-256 of the
+graph data file, as recorded in `UPSTREAM.json`. The upstream commit SHALL also be reported
+when `UPSTREAM.json` records one. If `UPSTREAM.json` is missing, the version SHALL be
+`unknown`.
 
 #### Scenario: Version recorded
-- **WHEN** the server starts with `GRAPH_VARIANT=baseline` and an `UPSTREAM.json` naming
-  commit `abc1234`
-- **THEN** the first log entry names `abc1234`, `baseline` and the blocking flag
+- **WHEN** the server starts with `GRAPH_VARIANT=baseline` and an `UPSTREAM.json` whose graph
+  data hash is `sha256:3f9a…`
+- **THEN** the first log entry names `sha256:3f9a…`, `baseline` and the blocking flag
+
+#### Scenario: Upstream commit not known
+- **WHEN** `UPSTREAM.json` records no upstream commit
+- **THEN** the first log entry gives the graph data hash and states that the upstream
+  commit is unknown
 
 #### Scenario: No version file
 - **WHEN** the server starts and `UPSTREAM.json` is missing
-- **THEN** it starts normally, and the first log entry records the commit as `unknown`
+- **THEN** it starts normally, and the first log entry records the graph version as
+  `unknown`
 
 ### Requirement: Step-by-step blocking
 When `GRAPH_BLOCK_STEP_BY_STEP` is `true`, every content tool SHALL withhold GOV.UK

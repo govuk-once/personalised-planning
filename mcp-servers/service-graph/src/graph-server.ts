@@ -69,12 +69,38 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { buildJourney, getServiceWithContext } from './graph-engine.js';
-import { LIFE_EVENTS, NODES } from './graph-data.js';
+import { getGraph, graphSettings, toolGroups } from './graph-variants.js';
 import { evaluateJourney, unanswered, type UserContext, type Rule } from './rules.js';
 import type { Answer, FieldRule } from './answer-types.js';
 import { answerFor } from './answers.js';
 import { UserContextSchema } from './user-context.js';
 import { provenanceFor, provenanceSummary, sourcingSummary, ruleValueSourcing } from './provenance-view.js';
+import { logged } from './logged-tool.js';
+import { graphVersion, loadUpstream } from './graph-version.js';
+import { logToStderr } from './tool-log.js';
+import { blockProvenance } from './step-by-step.js';
+import { defaultDeps, parseAllowedHosts, registerWebTools } from './web-tools.js';
+
+// ─── GRAPH ──────────────────────────────────────────────────────────────────
+//
+// Check GRAPH_VARIANT and GRAPH_BLOCK_STEP_BY_STEP before accepting a connection,
+// then build this process's graph (graph-variants.ts).
+
+try {
+  graphSettings();
+} catch (err) {
+  process.stderr.write(`${(err as Error).message}\n`);
+  process.exit(1);
+}
+
+// The first log entry says which graph and which arm settings this process serves.
+logToStderr('INFO', 'Graph server started', {
+  ...graphVersion(await loadUpstream()),
+  variant:            graphSettings().variants.join(','),
+  block_step_by_step: graphSettings().blockStepByStep,
+});
+
+const { nodes: NODES, lifeEvents: LIFE_EVENTS } = getGraph();
 
 // ─── HELPER FUNCTIONS ─────────────────────────────────────────────────────
 // ── Helper: flatten + rank services from a JourneyResult ─────────────────────
@@ -144,7 +170,7 @@ const server = new McpServer({
 // The entry point. Returns all 16 life events with their IDs, so the agent can
 // identify which events match the user's situation before calling plan_journey.
 
-server.tool(
+const listLifeEventsTool = server.tool(
   'list_life_events',
   `List all 16 UK government life events supported by the journey planner.
 
@@ -152,7 +178,7 @@ Each life event is a named entry point into the service graph. Call this first t
 
 Life events can be combined — someone having a baby who also just lost their job should use ["baby", "job-loss"] together. The graph deduplicates shared services across events.`,
   {},
-  async () => {
+  logged('list_life_events', async () => {
     const events = LIFE_EVENTS.map(evt => ({
       id:             evt.id,
       name:           evt.name,
@@ -161,8 +187,9 @@ Life events can be combined — someone having a baby who also just lost their j
     }));
     return {
       content: [{ type: 'text', text: JSON.stringify(events, null, 2) }],
+      returned: events.map(evt => evt.id),
     };
-  }
+  })
 );
 
 
@@ -180,7 +207,7 @@ Life events can be combined — someone having a baby who also just lost their j
 // For the full eligibility criteria (keyQuestions, autoQualifiers, exclusions,
 // evidenceRequired) call get_service for any service the user asks about.
 
-server.tool(
+const planJourneyTool = server.tool(
   'plan_journey',
   `Compute a personalised government service list for one or more life events.
 
@@ -222,7 +249,7 @@ provenance sources.`,
       'single ranked list, deduplicating shared services.'
     ),
   },
-  async ({ life_event_ids }) => {
+  logged('plan_journey', async ({ life_event_ids }) => {
     const validIds = new Set(LIFE_EVENTS.map(e => e.id));
     const unknown  = life_event_ids.filter(id => !validIds.has(id));
     if (unknown.length) {
@@ -231,6 +258,7 @@ provenance sources.`,
           type: 'text',
           text: `Unknown life event IDs: ${unknown.join(', ')}. Call list_life_events to see valid IDs.`,
         }],
+        returned: [],
       };
     }
 
@@ -245,8 +273,9 @@ provenance sources.`,
         type: 'text',
         text: JSON.stringify({ summary: journey.summary, services }, null, 2),
       }],
+      returned: services.map(svc => svc.id),
     };
-  }
+  })
 );
 
 
@@ -269,7 +298,7 @@ provenance sources.`,
 //   relatedServices — services loosely connected to this one (RELATED edges)
 //   triggeredByEvents — which life events directly surface this service
 
-server.tool(
+const getServiceTool = server.tool(
   'get_service',
   `Get full details about a specific government service, including its complete eligibility model and agent interaction capabilities.
 
@@ -292,7 +321,7 @@ Use this when the user asks for more detail about a service, or when you need to
       'How much sourcing to return. summary (default, ~70 tokens): counts by status and the list of fields not confirmed against an official page. full (~550 tokens): adds the source URL, verbatim quote and check date for every field; use it when you need to cite a source or the user asks where something comes from. none: service data only.'
     ),
   },
-  async ({ service_id, provenance }) => {
+  logged('get_service', async ({ service_id, provenance }) => {
     const service = getServiceWithContext(service_id);
     if (!service) {
       return {
@@ -300,14 +329,20 @@ Use this when the user asks for more detail about a service, or when you need to
           type: 'text',
           text: `No service found with ID: "${service_id}". IDs appear in plan_journey results. Use list_life_events + plan_journey to discover valid IDs.`,
         }],
+        returned: [],
       };
     }
+    const full = () => {
+      const evidence = provenanceFor(NODES[service_id]);
+      return graphSettings().blockStepByStep ? blockProvenance(evidence) : evidence;
+    };
     const withProvenance = provenance === 'none' ? service
-      : { ...service, provenance: provenance === 'full' ? provenanceFor(NODES[service_id]) : provenanceSummary(NODES[service_id]) };
+      : { ...service, provenance: provenance === 'full' ? full() : provenanceSummary(NODES[service_id]) };
     return {
       content: [{ type: 'text', text: JSON.stringify(withProvenance, null, 2) }],
+      returned: [service_id],
     };
-  }
+  })
 );
 
 
@@ -319,7 +354,7 @@ Use this when the user asks for more detail about a service, or when you need to
 // questions to ask next. Designed for progressive disclosure: call → ask →
 // call again with updated facts.
 
-server.tool(
+const checkEligibilityTool = server.tool(
   'check_eligibility',
   `Run structured eligibility rules against known user facts for every service in a journey.
 
@@ -350,7 +385,7 @@ Use trigger_dates for deadline-sensitive services: { birth_date: "2025-02-01" } 
     ),
     user_context: UserContextSchema,
   },
-  async ({ life_event_ids, user_context }) => {
+  logged('check_eligibility', async ({ life_event_ids, user_context }) => {
     const validIds = new Set(LIFE_EVENTS.map(e => e.id));
     const unknown  = life_event_ids.filter(id => !validIds.has(id));
     if (unknown.length) {
@@ -359,6 +394,7 @@ Use trigger_dates for deadline-sensitive services: { birth_date: "2025-02-01" } 
           type: 'text',
           text: `Unknown life event IDs: ${unknown.join(', ')}. Call list_life_events to see valid IDs.`,
         }],
+        returned: [],
       };
     }
 
@@ -389,8 +425,9 @@ Use trigger_dates for deadline-sensitive services: { birth_date: "2025-02-01" } 
 
     return {
       content: [{ type: 'text', text: JSON.stringify({ summary, services: lean }, null, 2) }],
+      returned: lean.map(r => r.serviceId),
     };
-  }
+  })
 );
 
 
@@ -454,7 +491,7 @@ function factIsKnown(facts: UserContext | undefined, field: string | null, rules
   return rules.every(rule => (rule.type === 'deadline' ? Boolean(val) : !unanswered(rule, val)));
 }
 
-server.tool(
+const getRequiredInformationTool = server.tool(
   'get_required_information',
   `Return the deduplicated union of everything a whole journey needs to know about the user, as a single upfront question checklist.
 
@@ -487,7 +524,7 @@ Services without structured rules contribute their text keyQuestions (field: nul
       'Facts already gathered about the user. Items whose field is already answered here are dropped from the returned questions list.'
     ),
   },
-  async ({ life_event_ids, known_facts }) => {
+  logged('get_required_information', async ({ life_event_ids, known_facts }) => {
     const validIds = new Set(LIFE_EVENTS.map(e => e.id));
     const unknown  = life_event_ids.filter(id => !validIds.has(id));
     if (unknown.length) {
@@ -496,6 +533,7 @@ Services without structured rules contribute their text keyQuestions (field: nul
           type: 'text',
           text: `Unknown life event IDs: ${unknown.join(', ')}. Call list_life_events to see valid IDs.`,
         }],
+        returned: [],
       };
     }
 
@@ -566,8 +604,9 @@ Services without structured rules contribute their text keyQuestions (field: nul
           questions: outstanding,
         }, null, 2),
       }],
+      returned: services.map(svc => svc.id),
     };
-  }
+  })
 );
 
 
@@ -792,6 +831,33 @@ Conversational and warm. One or two questions at a time — not a rapid-fire que
     }],
   })
 );
+
+
+// ─── TOOLS BY VARIANT ─────────────────────────────────────────────────────────
+//
+// The variants in GRAPH_VARIANT declare which tool groups to register
+// (graph-variants.ts): web-only has only the web tools.
+
+const groups = toolGroups(graphSettings().variants);
+if (!groups.has('graph')) {
+  [listLifeEventsTool, planJourneyTool, getServiceTool, checkEligibilityTool, getRequiredInformationTool]
+    .forEach(tool => tool.remove());
+}
+if (groups.has('web')) {
+  // Loaded only here, so the graph arms never load the AWS SDK.
+  const { webCacheFromEnv } = await import('./web-cache.js');
+  let cache;
+  try {
+    cache = webCacheFromEnv();
+  } catch (err) {
+    process.stderr.write(`${(err as Error).message}\n`);
+    process.exit(1);
+  }
+  registerWebTools(server, {
+    allowedHosts:    parseAllowedHosts(process.env.WEB_ALLOWED_HOSTS),
+    blockStepByStep: graphSettings().blockStepByStep,
+  }, { ...defaultDeps, cache });
+}
 
 
 // ─── START THE SERVER ─────────────────────────────────────────────────────────

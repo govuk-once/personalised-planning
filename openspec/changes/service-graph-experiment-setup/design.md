@@ -160,22 +160,37 @@ for one arm only.
 
 `scripts/experiments/deploy_arm.sh <arm> --variant <v> [--blocked] [--allowed-hosts ...]
 [--run-id <id>]` runs `npm run package` once per invocation, then creates or updates
-`sg-exp-<arm>` (Node 20, 512 MB, same role as today's Lambda; web arms get the cache table
-policy) and sets its environment. It prints the Lambda ARN.
+`sg-exp-<arm>` (the `nodejs22.x` runtime running a Node 20 bundle, 512 MB, 120 seconds, the
+production graph Lambda's role) and sets its environment. It creates the Lambda's log group
+itself, with 30-day retention, and prints the Lambda ARN. `setup_shared.sh` gives the shared
+role two inline policies once: the cache table, and writing to `/aws/lambda/sg-exp-*`, as
+the production role could only log to its own function's group.
 
 Each arm then gets, in `agentcore.json`:
 
 - a gateway `sg-exp-<arm>` with one `lambdaFunctionArn` target named
   `govuk-graph-lambda-target`, `toolSchemaFile` pointing at
-  `agentcore/tool-schemas/<graph|web>.json`. The graph schema is exported from the live
-  gateway target once (`aws bedrock-agentcore-control get-gateway-target`) and checked in;
-- a runtime `plannerExp<Arm>` (e.g. `plannerBaselineWeb`, `plannerBaselineGraph`) that copies
-  the `planner` runtime's build and env vars and adds `GRAPH_GATEWAY_URL` and
-  `SYSTEM_PROMPT_PATH`.
+  `agentcore/tool-schemas/<graph|web>.json`, `boundRuntime` naming its runtime and
+  `discoveryPrefix: GRAPH_GATEWAY`. The graph schema is exported from the production gateway
+  (`pp-main-service-graph`, the one the `planner-agent` secret's `GRAPH_GATEWAY_URL` names) by
+  `export_live_schema.sh` and checked in. It must match what `export_tool_schemas.ts`
+  generates from `graph-server.ts`, and on 22 December 2026 it did exactly;
+- a runtime `planner<Arm>` (e.g. `plannerBaselineWeb`, `plannerBaselineGraph`) that copies
+  the `planner` runtime's build and env vars, adds `SYSTEM_PROMPT_PATH`, and has
+  `additionalPolicies: ["../agentcore/policies/planner-secret-read.json"]`.
 
-Because a runtime cannot reference a gateway's URL, deploying an arm is two passes: deploy
-with the gateway, read its URL from `agentcore status`, set it in the runtime's env vars,
-deploy again. The script prints the exact steps. R-SG also runs as an arm
+A bound gateway gives its URL to its own runtime alone, as `GRAPH_GATEWAY_URL`, so one
+`agentcore deploy` creates both; the planner's `load_secrets_into_env` doesn't overwrite a
+variable that is already set, so the secret's production URL is ignored. An unbound gateway
+would inject `AGENTCORE_GATEWAY_*` variables into every runtime, `planner` and
+`conversation` included. This needs AgentCore CLI 1.7.0 and `@aws/agentcore-cdk` 1.7.0:
+1.0.x rejects `boundRuntime`, and gives two gateways with the same target name the same
+output name. The planner reads the `planner-agent` secret at startup and exits if it can't,
+and a new runtime gets a new role, hence the policy file; without it the runtime's creation
+fails ("The runtime process exited unexpectedly") and the stack rolls back. `planner` and
+`conversation` were given the same permission by hand.
+
+R-SG also runs as an arm
 (`plannerBaselineGraph` on Lambda `sg-exp-baseline`) rather than against the production
 planner, so its image digest, Lambda and logs are pinned and not changed by unrelated
 production deploys.
@@ -244,6 +259,13 @@ schema version, web cache run ID). `compare.py` refuses to pair an arm with a ba
 **Blocked versus unblocked.** Adoption is judged on the blocked run where one exists, because
 the unblocked run can be inflated by leakage. The unblocked run is reported alongside it, as
 the experiments doc's "for every stack" rules require.
+
+R-WEB runs twice blocked but only once unblocked. Its results are reported, not
+decisive, and the unblocked run is there to estimate the size of the leakage early.
+One run shows whether leakage is large; a second would only show how much that
+estimate varies. Each R-WEB run on having a baby takes about 10 hours, so the
+saving is real. Leakage is measured properly at E1, the first step that gives the
+champion GOV.UK access, where A1 runs blocked and unblocked.
 
 **Champions are arms.** A merged winner is deployed as an arm with its own label, and its
 two runs are stored like a baseline, under `data/experiments/champions/<step>-<arm>/`.
@@ -355,8 +377,11 @@ same way. So:
   the list, and a snapshot test checks that the synced champion gives the same tool output as
   before. If syncs are frozen for the programme, adopted variants stay in the list until it
   ends. We never edit `graph-data.ts` in this repo.
-- **`UPSTREAM.json`** sits next to the copied files and holds `repo`, `commit`, `synced_at`,
-  the list of files copied, and a hash of the graph data file. Every sync rewrites it. It's
+- **`UPSTREAM.json`** sits next to the copied files and holds `repo`, `commit` (or `null`),
+  `closest_commit`, `synced_at`, the list of files that come from upstream, the files changed
+  here since, and `graph_data_sha256`. Every sync rewrites it. The **graph version** used
+  everywhere is `graph_data_sha256`, not the commit, because the current copy has no known
+  commit. It's
   imported as JSON, so esbuild bundles it into `graph-server.mjs` and the Lambda's child
   process has it without any environment variable. The server logs it at startup. The harness stores
   it in `config.arm`, and `meta.json` stores it with each baseline and champion.
@@ -370,11 +395,22 @@ same way. So:
 - **A sync is a change outside the experiment.** It follows the experiments doc's rule:
   freeze syncs for the length of the programme, or rerun the champion (twice) and the
   baselines before the next challenger.
-- **Start from a known commit.** The commit the current copy came from isn't recorded. If
-  task 1.2 can't identify it, the first step is a fresh sync from a named upstream commit,
-  before the snapshot test is taken. That gives every baseline a real commit, not `unknown`.
-- **The bereavement rule** added in `617b58f` is the one known local edit to the data. It's
-  proposed upstream before that first sync, so the sync doesn't drop it.
+- **The current copy has no upstream commit, and syncs are frozen.** Task 1.2 found that no
+  upstream commit matches the synced `graph-data.ts` (the closest, `efabc96`, differs by
+  about 15,000 lines), and that this repo has changed upstream's files since: `rules.ts`
+  (216 lines), `graph-server.ts` (105), `lambda-handler.ts` (42), `graph-data.ts` (the
+  bereavement rule) and `provenance-view.ts`. A fresh sync would overwrite product features
+  (answer types, re-asking when a rule can't read an answer, tracing) and change the graph
+  production uses. So:
+  - the experiments run on the graph as it is now, keyed by its hash;
+  - syncs are frozen for the length of the programme, as the ratchet allows;
+  - re-syncing is a separate change: propose the local code upstream, sync from a named
+    commit, then rerun the champion and baselines.
+
+*Alternatives considered for the current copy:* sync from upstream `main` now and merge the
+local edits back (a large merge that changes production's graph), or upstream the local code
+first and then sync (cleanest, but the experiments would wait on upstream review). Both are
+left to the re-sync change.
 
 *Alternative:* keep every change local and apply overlays on top of the copy. It avoids
 depending on upstream, but it leaves two diverging versions of the graph, and every winner
@@ -404,12 +440,39 @@ if a pull request is refused.
   5.10 measures the largest reply on a heavy having a baby profile against the documented
   limit before the baselines run. If it's too close, compress the trace rather than drop
   parts of it.
+  The documented limits (AgentCore quotas page, checked 14 December 2026): a request or
+  response payload of at most 100 MB, and 15 minutes for a synchronous request; neither can be
+  raised. A gateway tool call's payload is capped at 6 MB, as is a synchronous Lambda reply.
+  A full trace of 100–250 KB is well under the first; the second matters only if one tool
+  result grows past 6 MB.
+  Measured on 21 December 2026 (task 5.10), three generations per arm and profile, as
+  agent time per generation and the size of its stored tool results:
+
+  | Arm | Profile | Agent time | Tool calls | Tool results | Tokens |
+  |---|---|---|---|---|---|
+  | R-SG | driving P001 | 45–76 s | 4–7 | 21–72 KB | 60k–122k |
+  | R-WEB | driving P001 | 91–125 s | 20–23 | 63–79 KB | 176k–251k |
+  | R-SG | having a baby P321 | 110–193 s | 7–9 | 119–132 KB | 229k–253k |
+  | R-WEB | having a baby P321 | 282–294 s | 33–40 | 126–160 KB | 482k–968k |
+
+  The largest reply's tool results, 160 KB, are far under both size limits. Time was the
+  problem: the harness then waited 300 seconds, and 4 of R-WEB's 7 attempts on P321 ran past
+  that and were retried, so only its fastest runs were kept. That would bias R-WEB towards
+  runs that searched least. `harness generate` now waits 900 seconds by default
+  (`--timeout`, recorded in the plans file as `config.timeout_s`), inside the 15-minute
+  limit. Re-run with it on 22 December 2026, R-WEB on P321 kept all three generations on
+  the first attempt: 275, 311 and 347 s, 36–49 tool calls, 125–166 KB of tool results and
+  365k–889k tokens. Two of the three would have been dropped at 300 seconds. P321 is the heaviest profile in the archived having a baby set, with a
+  hand-written situation, as the v2 set has no profiles file yet.
 - [Strands internals change on an upgrade, such as block keys or the structured-output
   tool's name] → Unit tests on a recorded message list, including one that fails if a
   `ResultPayload` call appears.
-- [A sync overwrites the local hook, so every arm serves the baseline] → The sync check
-  (decision 14), the startup log line, and `compare.py` refusing to pair runs made on
-  different upstream commits.
+- [A sync overwrites the local hook, so every arm serves the baseline] → Syncs are frozen,
+  and if one happens anyway the sync check (decision 14), the startup log line, and
+  `compare.py` refusing to pair runs on different graph versions catch it.
+- [The graph drifts further from upstream during the programme] → Accepted. The re-sync
+  change deals with it afterwards, and the list of local edits in `UPSTREAM.json` says what
+  it has to carry.
 - [Upstream is slow to merge the hook, or refuses it] → Carry it as a local patch with the
   sync check. If it's refused, fall back to applying variants on top of the copy.
 - [Disk use: tens of MB per full run] → Kept in `data/` like the existing plans and results
@@ -433,9 +496,10 @@ if a pull request is refused.
 4. Run the baselines, with tool results stored, and store the results.
 5. Lock the margins (decision 7 in the experiments doc) before the first challenger runs.
 
-Rollback: every change is behind a setting whose default is today's behaviour. Arms are
-removed with `agentcore remove` for the runtime and gateway, deleting the Lambda, then
-`agentcore build` and `agentcore deploy`. The production `planner` and `conversation`
+Rollback: every change is behind a setting whose default is today's behaviour. An arm is
+removed by `teardown_arm.sh`: `agentcore remove` for the runtime (which removes its bound
+gateway), `agentcore build` and `agentcore deploy`, then deleting the Lambda and its log
+group. The production `planner` and `conversation`
 runtimes are never edited.
 
 ## Open Questions
@@ -444,9 +508,6 @@ runtimes are never edited.
   two and supports more without change.
 - Exact IAM for the arm Lambdas' role: reuse the hand-made role and add the cache table
   policy, or create a new one. Either fits the script.
-- Which files does a sync overwrite? The commits show `graph-data.ts`, `graph-server.ts` and
-  once `lambda-handler.ts`, but there's no record of the rule. Task 1.2 lists them, and they
-  go in `UPSTREAM.json`.
 - Should `run_app.py`'s own flow also keep tool results? The experiments don't need it,
   because they generate through the harness. `call_api` gains the option, so it can be
   switched on later.

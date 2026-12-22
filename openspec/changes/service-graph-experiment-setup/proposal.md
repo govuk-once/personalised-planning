@@ -39,7 +39,10 @@ it can never be scored for faithfulness, so it would have to be run again.
   - proposes upstream, as one pull request, every edit it makes to files a sync overwrites
     (the graph accessor and variant registry, blocking, registering tools by variant, and
     per-call logging), so that syncs carry them;
-  - records the copied upstream commit in `UPSTREAM.json`, and makes every run record it;
+  - records in `UPSTREAM.json` where the copy came from and a hash of the graph data, and
+    makes every run record that hash as its graph version. The current copy matches no
+    upstream commit and has been changed here since, so syncs are frozen for the programme,
+    and re-syncing is a separate change;
   - keeps experiment-specific variants (such as E3's `no-related`) and the R-WEB tools in
     this repo. `GRAPH_VARIANT` takes an ordered list, so a challenger can run on top of the
     champion's adopted variants until their data is merged upstream and synced;
@@ -95,7 +98,7 @@ it can never be scored for faithfulness, so it would have to be run again.
   `data/experiments/baselines/<eval set>/<baseline>/`, with the planner image digest and model
   ID, and reused.
 - **Running the baselines.** R-SG and R-WEB are each run twice on driving (car core v6.2, all
-  profiles) and on having a baby (v2, top 38), with R-WEB both blocked and unblocked. Every
+  profiles) and on having a baby (v2, top 38), with R-WEB run twice blocked and once unblocked. Every
   run has its tool results stored. The noise floor and the smallest detectable effect are
   recorded, so that margins can be checked and locked (decision 7).
 - **R-CHAT access** is requested from the GOV.UK Chat team. Building R-CHAT itself is out of
@@ -157,8 +160,8 @@ None. There are no existing specs in `openspec/specs/`.
 
   Each deployed arm costs money while it exists.
 - **Evaluation** (`scripts/evaluation/plan-generation`):
-  - runs and baselines record the upstream graph commit, and `compare.py` refuses to pair
-    runs made on different ones;
+  - runs and baselines record the graph version, and `compare.py` refuses to pair runs
+    made on different ones;
   - `run_app.call_api` can send the flag;
   - changes to `metrics/agent_calls.py` and `metrics/harness.py`;
   - new `metrics/tool_results.py` and `metrics/compare.py`;

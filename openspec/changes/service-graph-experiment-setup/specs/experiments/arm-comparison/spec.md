@@ -18,7 +18,7 @@ plans file config, together with the arm's:
 - web cache run ID (for web arms);
 - planner image digest;
 - model ID;
-- the upstream graph commit, from `UPSTREAM.json` as recorded for the arm.
+- the graph version (the graph data hash from `UPSTREAM.json`), as recorded for the arm.
 
 Scores produced from that plans file, by either scoring route, SHALL carry the same fields.
 
@@ -59,11 +59,11 @@ for each experiment.
 - **THEN** the comparison tool refuses to compare, and names the field that differs
 
 #### Scenario: Different graph versions
-- **WHEN** a challenger and the champion were run on different upstream graph commits
-- **THEN** the comparison tool refuses to compare, and names both commits
+- **WHEN** a challenger and the champion were run on different graph versions
+- **THEN** the comparison tool refuses to compare, and names both versions
 
 #### Scenario: Graph version unknown
-- **WHEN** a run's upstream graph commit is `unknown`
+- **WHEN** a run's graph version is `unknown`
 - **THEN** the comparison tool refuses to use it, and says the graph version wasn't recorded
 
 ### Requirement: Challengers are compared with the current champion

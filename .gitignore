@@ -96,6 +96,8 @@ function.zip
 dist/
 
 **/data/*
+# Step-by-step blocking list: checked in, and bundled into the graph server build
+!mcp-servers/service-graph/data/step-by-step-paths.json
 !mcp-servers/service-graph/data/provenance.json
 
 # Amplify hosting
