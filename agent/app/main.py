@@ -56,6 +56,8 @@ async def main(payload: dict | None = None, context: RequestContext | None = Non
     data = payload or {}
     situation = data.get("situation") or data.get("prompt") or ""
     user_context = data.get("user_context")
+    # Top level only, and only the JSON value true: a key in user_context is just a fact.
+    include_tool_results = data.get("include_tool_results") is True
     auth_token = None
     if context and context.request_headers:
         auth_token = context.request_headers.get("Authorization")
@@ -65,6 +67,7 @@ async def main(payload: dict | None = None, context: RequestContext | None = Non
         auth_token=auth_token,
         user_context=user_context,
         logger=logger,
+        include_tool_results=include_tool_results,
     )
 
     response = InvocationResponse(output=output)

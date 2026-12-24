@@ -16,3 +16,8 @@ dependencies = [
     "strands-agents>=1.50.2",
     "strands-agents-tools>=0.8.5",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.1.1",
+]
