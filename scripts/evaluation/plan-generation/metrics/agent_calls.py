@@ -68,15 +68,28 @@ def generate_one(
     Returns:
         ``(generation, None)`` on success, or ``(None, last_error)``. A
         generation holds the ``plan`` with the ``situation`` and ``context``
-        the planner was given, and its ``session_id``.
+        the planner was given, its ``session_id``, and ``response_time_s``: how
+        long the successful call took (no retries or waits). It also has the
+        planner's ``tool_results`` and ``run_stats``, or ``no_tool_results:
+        True`` if the runtime didn't return them (one deployed before they
+        existed). The harness moves the tool results into their own file.
     """
     from run_app import call_api
 
     error = "no attempts made"
     for attempt in range(1, max_attempts + 1):
         session_id = f"eval-{uuid.uuid4()}"
+        started = time.perf_counter()
         try:
-            reply = call_api(client, runtime_arn, situation, context, session_id)
+            reply = call_api(
+                client,
+                runtime_arn,
+                situation,
+                context,
+                session_id,
+                include_tool_results=True,
+            )
+            elapsed = round(time.perf_counter() - started, 3)
             plan = reply.get("plan")
         except RuntimeError as exc:
             error = str(exc)
@@ -85,7 +98,13 @@ def generate_one(
         else:
             if plan:
                 generation = {"plan": plan, "situation": situation, "context": context}
-                return {**generation, "session_id": session_id}, None
+                generation |= {"session_id": session_id, "response_time_s": elapsed}
+                if isinstance(reply.get("tool_results"), list):
+                    generation["tool_results"] = reply["tool_results"]
+                    generation["run_stats"] = reply.get("run_stats")
+                else:
+                    generation["no_tool_results"] = True
+                return generation, None
             error = "no plan in response"
 
         if attempt < max_attempts:
