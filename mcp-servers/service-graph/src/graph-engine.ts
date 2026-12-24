@@ -17,7 +17,8 @@
  * about) but not for ordering (they impose no sequencing constraint).
  */
 
-import { NODES, EDGES, LIFE_EVENTS, DEPT_CONTACTS, type ServiceNode, type Nation, type AgentInteraction, type FinancialData, type ContactInfo } from './graph-data.js';
+import { type ServiceNode, type Nation, type AgentInteraction, type FinancialData, type ContactInfo } from './graph-data.js';
+import { getGraph, type Graph } from './graph-variants.js';
 
 // ─── TYPES ────────────────────────────────────────────────────────────────────
 
@@ -76,22 +77,38 @@ export interface JourneyResult {
   phases: JourneyPhase[];
 }
 
-// ─── ADJACENCY INDEX (built once at module load) ───────────────────────────────
+// ─── ADJACENCY INDEX (built once per graph, on first use) ───────────────────────
 
-const ADJ_OUT: Record<string, { to: string; type: string }[]> = {};
-const ADJ_IN:  Record<string, { from: string; type: string }[]> = {};
+interface Adjacency {
+  ADJ_OUT: Record<string, { to: string; type: string }[]>;
+  ADJ_IN:  Record<string, { from: string; type: string }[]>;
+}
 
-Object.keys(NODES).forEach(id => { ADJ_OUT[id] = []; ADJ_IN[id] = []; });
-EDGES.forEach(e => {
-  if (ADJ_OUT[e.from]) ADJ_OUT[e.from].push({ to: e.to,   type: e.type });
-  if (ADJ_IN[e.to])   ADJ_IN[e.to].push(  { from: e.from, type: e.type });
-});
+const adjacencyCache = new WeakMap<Graph, Adjacency>();
+
+function adjacency(graph: Graph): Adjacency {
+  const cached = adjacencyCache.get(graph);
+  if (cached) return cached;
+
+  const ADJ_OUT: Adjacency['ADJ_OUT'] = {};
+  const ADJ_IN:  Adjacency['ADJ_IN']  = {};
+
+  Object.keys(graph.nodes).forEach(id => { ADJ_OUT[id] = []; ADJ_IN[id] = []; });
+  graph.edges.forEach(e => {
+    if (ADJ_OUT[e.from]) ADJ_OUT[e.from].push({ to: e.to,   type: e.type });
+    if (ADJ_IN[e.to])   ADJ_IN[e.to].push(  { from: e.from, type: e.type });
+  });
+
+  const built = { ADJ_OUT, ADJ_IN };
+  adjacencyCache.set(graph, built);
+  return built;
+}
 
 // ─── CONTACT RESOLUTION ─────────────────────────────────────────────────────
 
 /** Resolve contact info: node-level override > department default > undefined */
 export function resolveContactInfo(node: ServiceNode): ContactInfo | undefined {
-  return node.contactInfo ?? DEPT_CONTACTS[node.deptKey];
+  return node.contactInfo ?? getGraph().deptContacts[node.deptKey];
 }
 
 // ─── MAIN EXPORT ──────────────────────────────────────────────────────────────
@@ -103,6 +120,9 @@ export function resolveContactInfo(node: ServiceNode): ContactInfo | undefined {
  * @returns Ordered phases of services with metadata
  */
 export function buildJourney(selectedEventIds: string[]): JourneyResult {
+  const graph = getGraph();
+  const { nodes: NODES, edges: EDGES, lifeEvents: LIFE_EVENTS } = graph;
+  const { ADJ_OUT, ADJ_IN } = adjacency(graph);
 
   // ── Step 1: seed from entry nodes ─────────────────────────────────────────
   const inScope:   Set<string>                    = new Set();
@@ -222,6 +242,9 @@ export function buildJourney(selectedEventIds: string[]): JourneyResult {
  * Return details for a single service node, enriched with its graph context.
  */
 export function getServiceWithContext(serviceId: string) {
+  const graph = getGraph();
+  const { nodes: NODES, lifeEvents: LIFE_EVENTS } = graph;
+  const { ADJ_OUT, ADJ_IN } = adjacency(graph);
   const node = NODES[serviceId];
   if (!node) return null;
 

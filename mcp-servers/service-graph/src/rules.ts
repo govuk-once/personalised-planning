@@ -9,7 +9,8 @@
  * Designed for progressive disclosure: call → get questions → ask → call again.
  */
 
-import { NODES, type ServiceNode } from './graph-data.js';
+import { type ServiceNode } from './graph-data.js';
+import { getGraph } from './graph-variants.js';
 import type { JourneyResult } from './graph-engine.js';
 import { enumValuesOf } from './user-context.js';
 
@@ -330,5 +331,6 @@ export function evaluateServiceEligibility(node: ServiceNode, ctx: UserContext):
 // ─── JOURNEY-LEVEL EVALUATION ────────────────────────────────────────────────
 
 export function evaluateJourney(journey: JourneyResult, ctx: UserContext): ServiceEligibilityResult[] {
+  const NODES = getGraph().nodes;
   return journey.phases.flatMap(phase => phase.services.map(svc => evaluateServiceEligibility(NODES[svc.id], ctx)));
 }

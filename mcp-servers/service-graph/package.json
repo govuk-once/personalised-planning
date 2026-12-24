@@ -6,11 +6,14 @@
   "scripts": {
     "build": "tsx scripts/build-index.ts",
     "mcp": "tsx src/graph-server.ts",
-    "build:lambda": "esbuild ./src/lambda-handler.ts --bundle --platform=node --target=node20 --outfile=dist/lambda-handler.js && esbuild ./src/graph-server.ts --bundle --platform=node --target=node20 --format=esm --outfile=dist/graph-server.mjs",
+    "test": "node --import tsx --test 'src/**/*.test.ts'",
+    "list-step-by-steps": "node --import tsx scripts/list_step_by_steps.ts",
+    "build:lambda": "esbuild ./src/lambda-handler.ts --bundle --platform=node --target=node20 --outfile=dist/lambda-handler.js && esbuild ./src/graph-server.ts --bundle --platform=node --target=node20 --format=esm --banner:js=\"import { createRequire } from 'node:module'; const require = createRequire(import.meta.url);\" --outfile=dist/graph-server.mjs",
     "package": "npm run build:lambda && zip -r function.zip dist/"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.15.0",
+    "@anthropic-ai/sdk": "^1.9.0",
+    "@aws-sdk/client-dynamodb": "^3.1187.0",
     "@aws/run-mcp-servers-with-aws-lambda": "^0.5.24",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "^4.6.7"
