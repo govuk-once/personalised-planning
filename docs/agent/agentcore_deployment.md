@@ -1,5 +1,7 @@
 # AgentCore Deployment: PersonalisedPlanning
 
+> **Note:** The service is deployed by `infrastructure/` (see `infrastructure/README.md`). This project deploys its own pair of agents, separate from the ones `infrastructure/` creates.
+
 ## 1. Dependencies (`agent/app/pyproject.toml`)
 
 Added `aws-opentelemetry-distro` — AgentCore's runtime validator requires it even though the CLI claims to handle OTEL automatically. Then ran `uv sync` to update `uv.lock`.

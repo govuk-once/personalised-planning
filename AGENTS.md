@@ -14,15 +14,19 @@ The system has four main components:
    - **Planner** (`agent/app/`) — receives a user situation, queries the service graph via MCP, and returns a structured plan (Pydantic `ResultPayload` model). Entry point: `main.py` → `planner_logic.py` → `planner_agent.py`.
    - **Conversation** (`agent/chat/`) — an information-gathering agent that takes the conversation so far and returns the next question plus collected facts, looping until it has enough to plan (a `ConversationTurn` with a `complete` flag). Entry point: `main.py` → `chat_logic.py` → `chat_agent.py`.
 
-2. **Backend** (`backend/`) — Called only by the Next.js server. The **Api** saves a job in DynamoDB and starts the **Worker**, which calls an agent and saves the reply. The page polls the Api for it. Infrastructure: `amplify/jobs-backend/`. See `backend/README.md`.
+2. **Backend** (`backend/`) — Called only by the Next.js server. The **Api** saves a job in DynamoDB and starts the **Worker**, which calls an agent and saves the reply. The page polls the Api for it. Deployed by `infrastructure/`. See `backend/README.md`.
 
 3. **Frontend** (`frontend/`) — Next.js 16 app (React 19, pnpm). **Important**: This version of Next.js has breaking changes from training data — always read guides in `node_modules/next/dist/docs/` before writing frontend code.
 
 4. **MCP Server** (`mcp-servers/service-graph/`) — TypeScript MCP server exposing the UK government services graph. Can run locally via stdio (`npx tsx src/graph-server.ts`) or deployed as a Lambda behind an AgentCore Gateway.
 
-## Infrastructure & AgentCore
+## Infrastructure
 
-The `agentcore/` directory is a declarative model of the deployed infrastructure. The `agentcore/cdk/` subdirectory uses `@aws/agentcore-cdk` L3 constructs to deploy to AWS.
+`infrastructure/` is the CDK app that deploys the whole service: the team's site, clones and pull request previews. See `docs/deployment.md` and `infrastructure/README.md`.
+
+## AgentCore CLI project
+
+`agentcore/` is an AgentCore CLI project. It deploys its own pair of agents, separate from the ones `infrastructure/` creates. See `agentcore_setup.md`. The `agentcore/cdk/` subdirectory uses `@aws/agentcore-cdk` L3 constructs to deploy to AWS.
 
 ### Mental Model
 
@@ -101,10 +105,17 @@ npm install
 npm run mcp                 # Start local MCP server via stdio
 ```
 
-### Docker (full stack)
+### Whole service locally
 
 ```bash
-docker compose up --build   # Agents (8080, 8081) + DynamoDB Local (8001); the backend runs under SAM (backend/README.md)
+make local-setup            # once
+make local                  # needs AWS_PROFILE set to your gds-cli role
+```
+
+### Docker (agents only)
+
+```bash
+docker compose up --build   # Agents (8080, 8081) + DynamoDB Local (8001)
 ```
 
 Get AWS credentials with `gds-cli aws [PROFILE] -e` and copy them into your shell to pass them to the containers.
