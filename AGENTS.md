@@ -126,6 +126,8 @@ The agents are configured via environment variables (set in `.env`). The backend
 - `MCP_MODE` — `local` (stdio) or `remote` (HTTP gateway)
 - `GRAPH_SERVER_PATH` — path to MCP server source (local mode)
 - `GRAPH_GATEWAY_URL` — deployed MCP gateway URL (remote mode)
+- `GRAPH_GATEWAY_AUTH` — `aws_iam` signs the gateway calls with AWS credentials (remote mode)
+- `AGENT_SETTINGS_SECRET` — the Secrets Manager secret the agents load settings from; empty for none
 
 ## Workspace Structure
 

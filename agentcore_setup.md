@@ -133,7 +133,7 @@ Note that: `gds-cli aws <role> -d` prints the account number:
 1. Configure AWS credentials using `gds cli`
 2. Ensure the following env vars are defined in `.env` or terminal:
 - `CLAUDE_CODE_USE_BEDROCK=1`
-- `PLANNER_SECRET_ID=<secret_name>`
+- `AGENT_SETTINGS_SECRET=<secret_name>`
 - `MCP_MODE=local`
 - `GRAPH_SERVER_PATH=/abs_path_to/personalised_planning/mcp-servers/service-graph`
 
@@ -164,7 +164,7 @@ agentcore invoke --runtime conversation --local --port 8081 --payload '{"message
 1. Configure AWS credentials using `gds cli`
 2. Ensure the following env vars are defined in `.env` or terminal:
 - `CLAUDE_CODE_USE_BEDROCK=1`
-- `PLANNER_SECRET_ID=<secret_name>`
+- `AGENT_SETTINGS_SECRET=<secret_name>`
 - `MCP_MODE=remote`
 
 3. Navigate to the repo root (the directory containing `agentcore/`)
