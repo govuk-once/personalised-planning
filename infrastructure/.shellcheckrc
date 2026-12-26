@@ -1,0 +1,3 @@
+# Scripts source helpers from their own folder through a path shellcheck can't
+# resolve; each helper is checked on its own.
+disable=SC1091
